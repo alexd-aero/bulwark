@@ -423,6 +423,15 @@ export function startApp({ home, port, bind = "127.0.0.1", key, access = "key", 
           brain.state.settings.sharedNets = toks.join(" ").slice(0, 4000);
           delete b.sharedNets;
         }
+        // names for programs: exact host names, no wildcards (each one is a choice)
+        if ("apiHosts" in b) {
+          const toks = [...new Set(String(b.apiHosts || "").toLowerCase().split(/[\s,;]+/).filter(Boolean))];
+          const bad = toks.find((x) => x.length > 253 || !/^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,63}$/.test(x) || isIP(x));
+          if (bad) return send(res, 400, { error: `"${bad.slice(0, 80)}" isn't a host name (like api.example.com).` });
+          if (toks.join(" ").length > 4000) return send(res, 400, { error: "That's too many names." });
+          brain.state.settings.apiHosts = toks.join(" ");
+          delete b.apiHosts;
+        }
         // the key is never shown back, so an empty field means "keep it"; null clears it
         for (const k of ["abuseipdbKey", "blocklistdeKey"]) {
           if (b[k] === "" || b[k] === undefined || /^•+/.test(b[k] || "")) delete b[k];

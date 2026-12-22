@@ -230,6 +230,29 @@ test("a tunnel that doesn't check addresses: listed visitors pass, attacks and s
   for (let i = 0; i < 2; i++) g.gate("203.0.113.5", open({ path: "/.env" }));
   assert.equal(g.gate("203.0.113.5", open())?.status, 403, "two payloads: banned, for this tunnel too");
 });
+test("a name for programs: HTTP libraries pass there, and only there; scanners, attacks and bans don't", () => {
+  const { g } = guard();
+  g.apply({ t: "settings", settings: { apiHosts: "api.example hooks.example" } });
+  const ask = (ua, x = {}) => ({ method: "POST", path: "/mcp", host: "api.example", access: "public", ipChecks: false, ua, ...x });
+  const libs = ["Python/3.14 aiohttp/3.14.4", "python-httpx/0.27.2", "python-requests/2.32.3", "Python-urllib/3.12", "Go-http-client/1.1", "okhttp/4.12.0", "Java/1.8.0_292"];
+  for (const ua of libs) {
+    assert.equal(g.gate("198.51.100.30", ask(ua)), null, ua);
+    assert.equal(g.gate("198.51.100.30", ask(ua, { host: "API.example:443" })), null, ua);
+    for (const host of ["other.example", "x.api.example", "api.example.evil.example", ""]) assert.equal(g.gate("198.51.100.30", ask(ua, { host }))?.status, 404, `${ua} on ${host}`);
+  }
+  // a scanner's own name isn't a library's, not even next to one
+  for (const [i, ua] of ["Mozilla/5.0 zgrab/0.x", "l9explore/1.2.2 Go-http-client/1.1", "httpx - Open-source project (github.com/projectdiscovery/httpx)", "masscan/1.3 python-requests/2.32", "Scrapy/2.11 aiohttp/3.9", "sqlmap/1.8 python-requests/2.32"].entries())
+    assert.equal(g.gate(`203.0.113.${40 + i}`, ask(ua))?.status, 404, ua);
+  // what the request carries still counts, and so do bans
+  assert.equal(g.gate("198.51.100.32", ask(libs[0], { path: "/.env" }))?.status, 404);
+  assert.equal(g.gate("198.51.100.32", ask(libs[0], { path: "/.env" }))?.status, 403, "a second payload bans");
+  assert.equal(g.gate("198.51.100.32", ask(libs[0]))?.status, 403);
+  g.apply({ t: "ban", ip: "198.51.100.33", b: { source: "manual", reason: "you", until: null, at: 1 } });
+  assert.equal(g.gate("198.51.100.33", ask(libs[0]))?.status, 403);
+  // taken off the list: turned away again
+  g.apply({ t: "settings", settings: { apiHosts: "" } });
+  assert.equal(g.gate("198.51.100.34", ask(libs[0]))?.status, 404);
+});
 test("the relay keeps only the bans a tunnel without address checks keeps too", () => {
   const { g } = guard();
   g.apply({ t: "ban", ip: "198.51.100.1", b: { source: "list", until: null, at: Date.now() } });

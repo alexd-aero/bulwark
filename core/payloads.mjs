@@ -254,6 +254,15 @@ export const UA_SIGNATURES = [
   S("old-browser", "ancient browser strings", "bot", "info", /\bMSIE [2-7]\.0\b/, /Windows NT 5\.[01]\b.*(Chrome|Firefox)\/(1|2|3)\d\./, /^Mozilla\/4\.0 \(compatible; MSIE 6\.0; Windows NT 5\.1\)$/),
 ];
 
+// A User-Agent that is only a programming language's own HTTP library (python-httpx/0.27, aiohttp/3.9,
+// Go-http-client/1.1, okhttp/4…): how an API's clients, webhooks and assistants introduce themselves, and
+// many scanners too. Take the library's name away: anything left that names a scanner or a tool isn't one.
+const LIBRARIES = /\b(python-httpx\/|python-requests\/|python-urllib\/|aiohttp\/|go-http-client\/|fasthttp\b|libwww-perl\/|okhttp\/|java\/1\.)[\w.]*/ig;
+export function onlyLibrary(ua) {
+  const s = String(ua || "").slice(0, 500), rest = s.replace(LIBRARIES, " ");
+  return rest !== s && !UA_SIGNATURES.some((sig) => sig.res.some((r) => r.test(rest)));
+}
+
 // Hits that come from shape (lexers), the request line, or behaviour: named
 // here so every hit has a name, a category and a severity.
 export const DYNAMIC = [

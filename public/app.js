@@ -470,7 +470,9 @@ async function renderSettings() {
         ${sw("strict", "Strict mode during critical waves", "While a critical wave is on, a first payload bans.")}
         ${sw("scanFirst", "Scan before public tunnels", "Someone new gets a \"checking your connection\" page until their address is scanned (about a second; it reloads by itself), and only then the tunnel. With your VPS in front, they never reach this machine before that. Yours (signed in, your devices) pass at once.")}
         <label class="field"><span>Shared networks: a school's, an office's (addresses or networks like 203.0.113.0/24). Bulwark finds most shared addresses by itself (many browsers behind one); these are judged client by client from the first request, and one person's attack never bans the rest.</span><textarea class="input mono" id="sShared" rows="2" placeholder="203.0.113.0/26 198.51.100.7">${h(s.sharedNets || "")}</textarea></label>
-        <button class="btn" data-act="saveshared">Save shared networks</button></section>
+        <button class="btn" data-act="saveshared">Save shared networks</button>
+        <label class="field" style="margin-top:14px"><span>Names for programs: an API, webhooks, a chatbot's connector (like api.example.com). On a tunnel that doesn't check visitors' addresses, HTTP libraries (Python, Go, Java) are normally turned away as scanners; on these names they're let in. Attacks, floods and bans still count.</span><textarea class="input mono" id="sApi" rows="2" placeholder="api.example.com hooks.example.com">${h(s.apiHosts || "")}</textarea></label>
+        <button class="btn" data-act="saveapi">Save names</button></section>
       <section class="card"><h3>Alerts &amp; logs</h3>
         <label class="field"><span>ntfy topic URL (push to your phone: ntfy.sh/your-secret-topic)</span><input class="input mono" id="sNtfy" value="${h(s.ntfy)}" placeholder="https://ntfy.sh/…"></label>
         <label class="field"><span>Webhook (JSON POST for every wave)</span><input class="input mono" id="sHook" value="${h(s.webhook)}" placeholder="https://…"></label>
@@ -952,6 +954,7 @@ document.addEventListener("click", async (e) => {
       if (S.view === "settings") await renderSettings();
     }
     else if (act === "saveshared") { await api("settings", { method: "PUT", body: JSON.stringify({ sharedNets: $("#sShared").value }) }); toast("Saved"); await renderSettings(); }
+    else if (act === "saveapi") { await api("settings", { method: "PUT", body: JSON.stringify({ apiHosts: $("#sApi").value }) }); toast("Saved"); await renderSettings(); }
     else if (act === "savealerts") { await api("settings", { method: "PUT", body: JSON.stringify({ ntfy: $("#sNtfy").value, webhook: $("#sHook").value, keepDays: Number($("#sKeep").value) }) }); toast("Saved"); }
   } catch (ex) { toast(ex.message); }
 });

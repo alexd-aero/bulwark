@@ -379,4 +379,9 @@ test("shared addresses: what the guards learn is kept and sent back, and nothing
   assert.ok(await until(() => got.some((m) => m.t === "settings" && m.settings.sharedNets === "198.51.100.200/29 198.51.100.208/28 2001:db8::/48")));
   assert.ok(app.brain.isShared("198.51.100.201") && !app.brain.isShared("198.51.100.199"));
   assert.equal(app.brain.snapshot().settings.sharedNets, "198.51.100.200/29 198.51.100.208/28 2001:db8::/48");
+  // names for programs: whole host names only, and the guards hear of them
+  for (const bad of ["*.example.com", "https://api.example.com", "203.0.113.7", "api", "api.example.com/x"]) assert.equal((await put({ apiHosts: bad })).status, 400, bad);
+  assert.equal((await put({ apiHosts: "API.example.com, hooks.example.com\napi.example.com" })).status, 200);
+  assert.ok(await until(() => got.some((m) => m.t === "settings" && m.settings.apiHosts === "api.example.com hooks.example.com")));
+  assert.equal(app.brain.snapshot().settings.sharedNets, "198.51.100.200/29 198.51.100.208/28 2001:db8::/48", "the other settings stay");
 });

@@ -46,7 +46,7 @@ import { paths } from "./config.mjs";
 const MIN = 60e3, HOUR = 60 * MIN, DAY = 24 * HOUR;
 export const CLEARED_FOR = 7 * DAY;     // a clean scan lets an address into public tunnels for this long (the guard keeps the same)
 export const SHARED_FOR = 30 * DAY;     // an address found shared is remembered this long
-export const DEFAULT_SETTINGS = { auto: true, drop: true, lookups: true, scanFirst: true, sharedNets: "", report: true, abuseipdbKey: "", blocklistdeEmail: "", blocklistdeKey: "", ntfy: "", webhook: "", keepDays: 30, strict: true, hostNotices: true, ...MAIL_DEFAULTS };
+export const DEFAULT_SETTINGS = { auto: true, drop: true, lookups: true, scanFirst: true, sharedNets: "", apiHosts: "", report: true, abuseipdbKey: "", blocklistdeEmail: "", blocklistdeKey: "", ntfy: "", webhook: "", keepDays: 30, strict: true, hostNotices: true, ...MAIL_DEFAULTS };
 // what the engine found, on a log line (as the guard writes it)
 function label(e, sig) {
   e.sig = sig.id; e.sc = sig.score;
@@ -164,7 +164,7 @@ export class Brain {
   get settings() { return this.state.settings; }
 
   // ------------------------------------------------------------ guards
-  guardSettings() { return { auto: this.settings.auto, drop: this.settings.drop, lookups: this.settings.lookups, scanFirst: this.settings.scanFirst, sharedNets: this.settings.sharedNets || "" }; }
+  guardSettings() { return { auto: this.settings.auto, drop: this.settings.drop, lookups: this.settings.lookups, scanFirst: this.settings.scanFirst, sharedNets: this.settings.sharedNets || "", apiHosts: this.settings.apiHosts || "" }; }
   // a verdict as the guards get it: what the lookups said, and what kind of network it is
   // (a hosting one: a listing there bans; a mobile carrier's: shared by many)
   guardVerdict(ip, v) { const a = this.asn.lookup(ip); return { bad: v.bad, benign: v.benign, level: v.level, why: v.bad || v.benign ? v.why : [], dc: !!a?.hosting, mobile: !!a?.mobile }; }

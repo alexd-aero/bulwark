@@ -73,6 +73,8 @@ Reverse DNS, RDAP, RIPEstat, Team Cymru, Shodan InternetDB, GreyNoise, OTX, Abus
 </tr>
 </table>
 
+**Names for programs.** On a tunnel that judges requests only (no address check), a scanner's name turns a request away, and so does a bare HTTP library (`aiohttp`, `python-httpx`, `Go-http-client`…). If programs are who you publish it for (an API, webhooks, a chatbot's connector), put its host name under Settings → *Names for programs*: libraries are let in there, and only there. Payloads, attack tools, floods and bans count as everywhere.
+
 **Never you.** Private addresses (carrier-grade NAT's 100.64.0.0/10 too), addresses you signed in from in the last 30 days, any request carrying your session or one of your device keys, and your allow list are never banned, and your own requests carry no attack labels. Signing in lifts a ban on your address. On a shared address your sign-in vouches for your browser there, not for everyone else behind it. Known business services (GreyNoise "benign": search engines, research scanners) are never banned for probes or behaviour. The machine's *own* public address is neither trusted nor banned, because proxyware sends other people's traffic out through it.
 
 ## ✦ The engine

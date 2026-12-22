@@ -46,7 +46,7 @@
 
 import { isIP, isPrivate, normIp } from "../core/net.mjs";
 import { lookupIn, RangeSet } from "../core/lists.mjs";
-import { inspect, verdictOf, signatureById } from "../core/payloads.mjs";
+import { inspect, onlyLibrary, verdictOf, signatureById } from "../core/payloads.mjs";
 import { Crowds, fingerprint, SHARED_AT } from "./clients.mjs";
 
 const MIN = 60e3, HOUR = 60 * MIN, DAY = 24 * HOUR;
@@ -108,7 +108,7 @@ export class Guard {
     this.probed = new Map();                 // ip#device -> when the host was last asked whether it is signed in
     this.sharedNets = null;                  // RangeSet: networks you marked as shared (settings.sharedNets)
     this.logins = new Map();                 // "host path" -> failed sign-ins there, and from where
-    this.settings = { auto: true, drop: true, lookups: true, scanFirst: true, sharedNets: "" };
+    this.settings = { auto: true, drop: true, lookups: true, scanFirst: true, sharedNets: "", apiHosts: "" };
     this.strictUntil = 0;
     this.stats = { requests: 0, blocked: 0, dropped: 0, banned: 0, clientBans: 0, checks: 0, us: 0 };
     this.onShared = (ip, n) => this.emit({ t: "shared", ip, n });
@@ -165,6 +165,12 @@ export class Guard {
     for (const x of s.split(/[\s,;]+/)) if (x) r.add(x);
     r.seal();
     this.sharedNets = r.start.length ? r : null;
+  }
+  // names you publish for programs (Settings: an API, webhooks, a connector): an HTTP library is welcome there
+  isApiHost(host) {
+    const s = String(this.settings.apiHosts || "");
+    if (s !== this.apiHostsText) { this.apiHostsText = s; this.apiHosts = new Set(s.toLowerCase().split(/[\s,;]+/).filter(Boolean)); }
+    return this.apiHosts.size > 0 && this.apiHosts.has(String(host || "").toLowerCase().replace(/:\d+$/, ""));
   }
   // everything kept about the clients behind an address (it was unbanned: a fresh start)
   forget(ip) {
@@ -308,7 +314,7 @@ export class Guard {
       if (c && c.until > now && !trusted()) { const r = this.stuffingGate(ip, cl, info, bw, c, lists, now); if (r) return r; }
     }
     // no address check here, so a scanner's name turns it away instead of only labelling it
-    if (open && this.settings.drop && sig.list?.some((h) => h.id === "scanner-ua") && !trusted()) { bw.expl = "dropped: a scanner, on a tunnel that judges requests only"; return this.drop(bw, "a scanner"); }
+    if (open && this.settings.drop && sig.list?.some((h) => h.id === "scanner-ua") && !(this.isApiHost(info.host) && onlyLibrary(info.ua)) && !trusted()) { bw.expl = "dropped: a scanner, on a tunnel that judges requests only"; return this.drop(bw, "a scanner"); }
     if (!this.settings.auto) {
       if (sig.score === 3 && this.settings.drop && !trusted()) { bw.expl = `dropped a payload (${sig.name}, ${sig.pts} points): it never reached the app (automatic bans are off)`; return this.drop(bw, "a payload"); }
       return this.scanFirst(ip, info, bw, trusted);
