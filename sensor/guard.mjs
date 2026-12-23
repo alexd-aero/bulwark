@@ -47,6 +47,7 @@
 import { isIP, isPrivate, normIp } from "../core/net.mjs";
 import { lookupIn, RangeSet } from "../core/lists.mjs";
 import { inspect, onlyLibrary, verdictOf, signatureById } from "../core/payloads.mjs";
+import { huntedKey } from "../core/hunted.mjs";
 import { Crowds, fingerprint, SHARED_AT } from "./clients.mjs";
 
 const MIN = 60e3, HOUR = 60 * MIN, DAY = 24 * HOUR;
@@ -75,6 +76,13 @@ const STUFF_WINDOW = 5 * MIN, STUFF_FAILS = 20, STUFF_ADDRS = 8, STUFF_PER = 6, 
 const LOGIN = /(^|\/)(wp-login\.php|xmlrpc\.php|login|log-in|signin|sign-in|sign_in|logon|authenticate|auth|session|sessions|j_security_check|j_spring_security_check|owa\/auth\.owa|logincheck|token|oauth\/token|user\/login|users\/sign_in|account\/login|admin\/login|administrator\/index\.php|api\/(v\d+\/)?(auth|login|session|token|signin))(\/|\.php|\.aspx?|\.jsp|\.do|\.action|\?|$)/i;
 // answers that say a probed thing isn't here
 const notHere = (st, info) => st === 0 || st === 404 || st === 410 || st === 400 || st === 405 || st === 501 || st >= 500 || (st >= 300 && st < 400 && info.access === "login");
+// A tunnel behind the login (or the host's own page) answers a stranger 401, or sends them to the
+// sign-in, whatever they ask for: that says "not here for you", and it is all a scanner hears there.
+// People get the same answer before they sign in, so each path counts once, not each request
+const heldBack = (st, info) => (st === 401 || (st >= 300 && st < 400 && st !== 304)) && (info.access === "login" || !!info.main) && !String(info.path || "").startsWith("/__gate/");
+const hash = (s) => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) | 0; return h; };
+const PATIENT = 30;                           // unknown paths within an hour that make a slow scan, and every 30 more
+const MAX_HOSTS = 300, MAX_SERVED = 256;
 const firstSeg = (p) => { const s = String(p || "/"); const e = s.indexOf("/", 1), q = s.indexOf("?"); return s.slice(0, Math.min(e < 0 ? s.length : e, q < 0 ? s.length : q)).slice(0, 60); };
 const loginKey = (info) => `${String(info.host || "").toLowerCase().slice(0, 100)} ${String(info.path || "").split("?")[0].toLowerCase().slice(0, 120)}`;
 const span = (ms) => (ms >= DAY ? `${Math.round(ms / DAY)} day${ms >= 2 * DAY ? "s" : ""}` : ms >= HOUR ? `${Math.round(ms / HOUR)} hour${ms >= 2 * HOUR ? "s" : ""}` : `${Math.round(ms / MIN)} minutes`);
@@ -85,6 +93,8 @@ function others(n, why) {
   const k = n - 1;
   return k >= 100 ? "over 100 others use it" : `${k} other${k === 1 ? " uses" : "s use"} it`;
 }
+
+const HUNTED = () => { const s = signatureById("hunted-path"); return { id: s.id, sev: s.sev, cat: s.cat, why: "several attackers asked for it, and it never was anything here", probe: true }; };
 
 export class Guard {
   constructor({ log, emit, now } = {}) {
@@ -105,6 +115,8 @@ export class Guard {
     this.crowds = new Crowds();              // ip -> how many clients it carries (clients.mjs)
     this.clientBans = new Map();             // ip#client -> {reason, until, source, at, ip, n}
     this.clientTrust = new Map();            // ip#device -> when it was last signed in (on a shared address)
+    this.hunted = new Set();                 // paths only attackers ask for (core/hunted.mjs), from the app
+    this.served = new Map();                 // host -> first path segments something was ever served under
     this.probed = new Map();                 // ip#device -> when the host was last asked whether it is signed in
     this.sharedNets = null;                  // RangeSet: networks you marked as shared (settings.sharedNets)
     this.logins = new Map();                 // "host path" -> failed sign-ins there, and from where
@@ -128,6 +140,7 @@ export class Guard {
         if (m.clientBans) this.clientBans = new Map(m.clientBans);
         if (m.shared) for (const [ip, s] of m.shared) if (s?.n) this.crowds.known.set(ip, s);
         this.strictUntil = m.strictUntil || 0;
+        if (Array.isArray(m.hunted)) this.hunted = new Set(m.hunted);
         this.useSharedNets();
         this.edgeVersion++;
         break;
@@ -144,6 +157,7 @@ export class Guard {
       case "settings": this.settings = { ...this.settings, ...m.settings }; this.useSharedNets(); break;
       case "own": this.own = new Set(m.list); break;
       case "trust": this.trusted.set(m.ip, m.at || Date.now()); this.edgeVersion++; break;
+      case "hunted": for (const p of m.add || []) this.hunted.add(p); for (const p of m.del || []) this.hunted.delete(p); break;
       case "strict": this.strictUntil = m.until || 0; break;
       // the addresses your devices used lately (the host's device keys): yours, as of when they were used
       case "devices": for (const [ip, a] of Object.entries(m.addresses || {})) if (!this.own.has(ip) && (this.trusted.get(ip) || 0) < a.last) { this.trusted.set(ip, a.last); this.edgeVersion++; } break;
@@ -234,6 +248,11 @@ export class Guard {
     if (!isIP(ip) || isPrivate(ip)) { bw.local = true; bw.expl = "a private address: never judged"; return null; }
     if (this.allow.has(ip)) { bw.allowed = true; bw.expl = "on your allow list: never judged"; return null; }
     let sig = inspect(info);
+    // nothing the signatures know, but only attackers ever asked for it
+    if (this.hunted.size && (!sig.id || sig.label)) {
+      const k = huntedKey(info.path);
+      if (k && this.hunted.has(k)) sig = verdictOf([...(sig.list || []), HUNTED()]);
+    }
     const now = this.now();
     const cl = this.client(ip, info, now);
     if (cl.shared) { bw.crowd = cl.n; bw.ck = cl.key.slice(cl.key.indexOf("#") + 1); bw.subj = cl.key; }
@@ -303,6 +322,7 @@ export class Guard {
     }
     const subj = cl.key;
     // behaviour this minute: what the request alone can't show
+    const sent = sig.score === 3;                                // the request itself is a payload, whatever its address has been up to
     const extra = this.behave(subj, info, bw, now, sig);
     if (extra) sig = verdictOf([...(sig.list || []), ...extra]);
     mark();
@@ -332,9 +352,10 @@ export class Guard {
     }
     if (trusted()) return yours();
     const sc = this.scores.get(subj) || { score: 0, probes: 0, payloads: 0, paths: [], last: now };
-    if (now - sc.last > DAY) { sc.score = 0; sc.probes = 0; sc.payloads = 0; sc.paths = []; }
+    if (now - sc.last > DAY) { sc.score = 0; sc.probes = 0; sc.payloads = 0; sc.paths = []; sc.held = null; }
     sc.probes++; sc.last = now;
-    if (sig.score === 3) { sc.payloads = (sc.payloads || 0) + 1; sc.score += PAYLOAD_PTS; }
+    // behaviour (a wordlist, a sweep) on top of a probe may reach a payload's points: it counts as many, but isn't one
+    if (sig.score === 3) { if (sent) sc.payloads = (sc.payloads || 0) + 1; sc.score += PAYLOAD_PTS; }
     else if (sig.probe) bw.pend = sig.pts;                           // counted once the app answers "not here" (after())
     else sc.score += sig.pts;
     sc.paths.unshift(String(info.path).slice(0, 120)); sc.paths.length = Math.min(sc.paths.length, 8);
@@ -356,7 +377,7 @@ export class Guard {
       // school and mobile addresses are shared (one NAT, hundreds of people, and DroneBL lists
       // such networks for one infected laptop): there the request is stopped, and a ban takes
       // the address's own score. A client already judged on its own: its listing counts
-      const listedBans = marks.length > 0 && (v?.dc !== false || cl.shared && strong.length > 0);
+      const listedBans = marks.length > 0 && sig.id !== "hunted-path" && (v?.dc !== false || cl.shared && strong.length > 0);
       if (listedBans || sc.score >= BAN_AT || strict || stuffing) {
         const what = sig.cat ? ` [${sig.cat}${sig.cve ? ` ${sig.cve}` : ""}]` : "";
         const why = stuffing ? `${stuffing.why}${marks.length ? ` and ${marks.join(", ")}` : ""}`
@@ -414,11 +435,13 @@ export class Guard {
     const w = Math.floor(now / WINDOW);
     let b = this.behav.get(ip);
     if (!b) {
-      b = { w, n: 0, nf: 0, lp: 0, lf: 0, segs: null, meth: 0, fired: 0, pr: null, cats: null };
+      b = { w, n: 0, nf: 0, lp: 0, lf: 0, segs: null, meth: 0, fired: 0, pr: null, cats: null, h: 0, hn: 0, hb: 0, hs: null, hf: 0 };
       this.behav.set(ip, b);
       if (this.behav.size > MAX_TRACKED) this.behav.delete(this.behav.keys().next().value);
     } else if (b.w !== w) { b.w = w; b.n = 0; b.nf = 0; b.lp = 0; b.lf = 0; b.segs = null; b.meth = 0; b.fired = 0; b.pr = null; b.cats = null; }
-    b.n++;
+    const h = Math.floor(now / HOUR);
+    if (b.h !== h) { b.h = h; b.hn = 0; b.hb = 0; b.hs = null; b.hf = 0; }
+    b.n++; b.hn++;
     bw.b = b;
     const m = info.method;
     if (m && m !== "GET" && m !== "HEAD") {
@@ -430,6 +453,8 @@ export class Guard {
     const H = (id, sev, why) => { const s = signatureById(id); return { id, sev, cat: s.cat, why, probe: false }; };
     if (b.n > 1200) fire(1, H("flood", "medium", `${b.n} requests in a minute`));
     if (b.nf >= 25 && b.segs && b.segs.size >= 15 && b.nf >= 0.6 * b.n) fire(2, H("content-discovery", "high", `${b.nf} not-found answers across ${b.segs.size} paths in a minute`));
+    // the same, patiently: a path every minute or two never shows in a minute's count
+    if (b.hs && b.hs.size >= PATIENT * (b.hf + 1) && b.hb >= 0.6 * b.hn) { b.hf++; (out ||= []).push(H("content-discovery", "high", `a slow scan: ${b.hs.size} paths that aren't here within an hour`)); }
     if (b.lp >= 25) fire(4, H("brute-force", "critical", `credential stuffing: ${b.lp} sign-in attempts in a minute (${String(info.path).split("?")[0].slice(0, 60)})`));
     else if (b.lf >= 10) fire(8, H("brute-force", "high", `${b.lf} failed sign-ins in a minute`));
     let k = b.meth, bits = 0; while (k) { bits += k & 1; k >>>= 1; }
@@ -455,16 +480,35 @@ export class Guard {
     if (bw.fp && st > 0 && st < 400) this.crowds.learn(normIp(ip), bw.fp, this.now(), this.onShared);
     if (bw.auth || bw.mine) return;
     const b = bw.b;
-    if (b && st >= 400) {
-      b.nf++;
-      if (st === 404 || st === 410) { if (!b.segs) b.segs = new Set(); if (b.segs.size < 64) b.segs.add(firstSeg(info.path)); }
-      if (bw.login) b.lf++;
-    }
-    if (bw.pend && notHere(st, info)) {
+    const held = heldBack(st, info);
+    if (b && (st >= 400 || held)) {
+      b.nf++; b.hb++;
+      if (st === 404 || st === 410 || held) {
+        const seg = firstSeg(info.path);
+        if (!this.served.get(String(info.host || "").toLowerCase())?.has(seg)) {      // under something that is here: a page that moved, a session that ended
+          if (!b.segs) b.segs = new Set(); if (b.segs.size < 64) b.segs.add(seg);
+          if (!b.hs) b.hs = new Set(); if (b.hs.size < PATIENT * 5) b.hs.add(hash(seg));
+        }
+      }
+      if (bw.login && st >= 400) b.lf++;
+    } else if (st >= 200 && st < 300 && !bw.sig) this.serves(info);
+    if (bw.pend && (held || notHere(st, info))) {
       const sc = this.scores.get(bw.subj || normIp(ip));
-      if (sc) { sc.score += bw.pend; if (sc.score >= BAN_AT) sc.due = true; }
+      if (sc) {
+        const k = hash(String(info.path || "").split("?")[0]);
+        if (held && sc.held?.has(k)) return;
+        if (held && (sc.held ||= new Set()).size < 64) sc.held.add(k);
+        sc.score += bw.pend; if (sc.score >= BAN_AT) sc.due = true;
+      }
     }
     if (bw.login && st >= 400 && bw.dec === "pass") this.loginFailed(normIp(ip), info, this.now());
+  }
+  // what is here, roughly: the first part of every path something was served under
+  serves(info) {
+    const host = String(info.host || "").toLowerCase();
+    let s = this.served.get(host);
+    if (!s) { s = new Set(); this.served.set(host, s); if (this.served.size > MAX_HOSTS) this.served.delete(this.served.keys().next().value); }
+    if (s.size < MAX_SERVED) s.add(firstSeg(info.path));
   }
   // A failed sign-in, counted per page: many addresses, a few tries each, is a campaign.
   // The app hears of it once (a wave of its own); the page stays strict for half an

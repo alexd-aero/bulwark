@@ -37,6 +37,7 @@ import { Feeds, FEEDS, RangeSet } from "./lists.mjs";
 import { Asn } from "./asn.mjs";
 import { Logs, Series, Profiles } from "./store.mjs";
 import { Waves } from "./waves.mjs";
+import { Hunted } from "./hunted.mjs";
 import { Reporters } from "./report.mjs";
 import { Mailer, MAIL_DEFAULTS } from "./mail.mjs";
 import { inspect, categoryOf, signatureById, SIGNATURES_VERSION } from "./payloads.mjs";
@@ -96,6 +97,8 @@ export class Brain {
     this.logs = new Logs({ dir: this.P.logs, keepDays: this.state.settings.keepDays });
     this.series = new Series({ file: join(this.P.state, "series.json") });
     this.profiles = new Profiles({ file: join(this.P.state, "profiles.json") });
+    // paths only attackers ask for (hunted.mjs): every guard holds the list
+    this.hunted = new Hunted({ file: join(this.P.state, "hunted.json"), onChange: ({ add, del }) => this.broadcast({ t: "hunted", add, del }) });
     this.waves = new Waves({ file: join(this.P.state, "waves.json"), onAlert: (a, ch) => this.alerted(a, ch) });
     this.reporters = new Reporters({ file: join(this.P.state, "reports.json"), log: this.log, settings: () => this.state.settings, fetchImpl: this.fetch });
     this.dashboard = dashboard;
@@ -129,9 +132,10 @@ export class Brain {
       t(() => this.refreshOwn(), HOUR);
     } else this.asn.load().catch(() => {});
     if ((this.state.sigVersion || 1) < SIGNATURES_VERSION) once(() => this.rescan(), 15000);
+    once(() => this.learnFromLog().catch((e) => this.log("learning paths:", e.message)), 20000);
     t(() => this.save(), 30e3);
     t(() => this.tick(), 30e3);
-    t(() => { this.profiles.save(); this.series.save(); this.waves.save(); this.reporters.save(); this.mailer.save(); }, 2 * MIN);
+    t(() => { this.profiles.save(); this.series.save(); this.waves.save(); this.hunted.save(); this.reporters.save(); this.mailer.save(); }, 2 * MIN);
     t(() => this.logs.prune(), 10 * MIN);
     // a marker while running: still there at start means the last run ended without stop() (killed, crashed)
     this.marker = join(this.P.run, "app.running");
@@ -147,7 +151,7 @@ export class Brain {
   stop() {
     for (const x of this.timers) { clearInterval(x); clearTimeout(x); }
     clearTimeout(this.banNoteTimer);
-    this.logs.flush(); this.save(true); this.profiles.save(); this.series.save(); this.waves.save(); this.reporters.save(); this.mailer.stop();
+    this.logs.flush(); this.save(true); this.profiles.save(); this.series.save(); this.waves.save(); this.hunted.save(); this.reporters.save(); this.mailer.stop();
     if (this.marker) try { unlinkSync(this.marker); } catch { /* gone */ }
   }
   save(force) {
@@ -178,7 +182,7 @@ export class Brain {
       verdicts: [...this.verdicts].filter(([, v]) => v.bad || v.benign || v.mobile).slice(-20000).map(([ip, v]) => [ip, this.guardVerdict(ip, v)]),
       clientBans: Object.entries(this.state.clientBans || {}).filter(([, b]) => b.until > now).slice(-5000).map(([k, b]) => [k, { reason: b.reason, until: b.until, source: b.source, at: b.at, ip: b.ip, n: b.n }]),
       shared: Object.entries(this.state.shared || {}).filter(([, s]) => now - s.at < SHARED_FOR).slice(-5000),
-      strictUntil: this.strictUntil,
+      strictUntil: this.strictUntil, hunted: this.hunted.list(),
     };
   }
   // at most every 5 s: a ban wave would otherwise write megabytes to disk per ban
@@ -456,11 +460,28 @@ export class Brain {
     this.series.add(e, isNew, mine || !!e.local);
     this.logs.add(e);
     this.waves.feed(e, p, isNew, mine);
+    this.learn(e, p, mine);
     if (e.dec === "block") {
       const b = e.scope === "client" ? this.state.clientBans?.[`${e.ip}#${e.ck}`] : this.state.bans[e.ip];
       if (b) { b.hits = (b.hits || 0) + 1; b.last = e.t; this.dirty = true; }
     }
     if (!mine && !e.local && !e.own && isIP(e.ip)) this.enqueue(e.ip, { probe: !!e.sig });
+  }
+
+  // What attackers ask for that nothing here ever was (hunted.mjs). An attacker is an address
+  // being turned away that sent something with a name of its own: an address blocked for a
+  // listing alone may be anybody
+  learn(e, p, mine) {
+    const away = e.dec === "ban" || e.dec === "block" || e.dec === "drop";
+    if (e.local || e.own) mine = true;
+    this.hunted.feed(e, { mine, hostile: away && !mine && Object.keys(p?.sigs || {}).some((id) => id !== "hunted-path" && (signatureById(id)?.sev || "info") !== "info") });
+  }
+  // the first run: from the log there already is
+  async learnFromLog() {
+    if (!this.hunted.fresh) return;
+    this.hunted.fresh = false;
+    await this.logs.each((e) => this.learn(e, this.profiles.get(e.ip), !!(e.auth || e.mine || e.dev || (!e.crowd && this.isTrusted(e.ip)) || this.state.allow[e.ip])), 14);
+    this.log(`paths only attackers ask for: ${this.hunted.list().length} learned from the log`);
   }
 
   // addresses seen before the network database was ready get their network now

@@ -270,7 +270,7 @@ test("behaviour: a sweep through probes on an app that answers 200 to everything
   let r = null;
   for (const p of probes) { const info = { method: "GET", path: p, ua: "Mozilla/5.0" }; r = g.gate(ip, info) || r; g.after(ip, info, { status: 200 }); }
   assert.ok(r, "the sweep is stopped even though every answer was 200");
-  assert.ok(g.scores.get(ip)?.payloads >= 1 || g.bans.has(ip), "and counted against the address");
+  assert.ok(g.scores.get(ip)?.score >= 5 || g.bans.has(ip), "and counted against the address");
   // one address, four kinds of attack in a minute
   const { g: g2 } = guard();
   const ip2 = "203.0.113.78";

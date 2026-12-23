@@ -107,7 +107,7 @@ export class Waves {
       const m = this.fps.get(fp) || new Map();
       track(m, e.ip, t, 60 * MIN); this.fps.set(fp, m);
       if (this.fps.size > 2000) this.fps.delete(this.fps.keys().next().value);
-      const n = m.size, recent = countSince(m, t - 10 * MIN);
+      const n = m.size, recent = n >= 3 ? n : countSince(m, t - 10 * MIN);      // three are enough: no need to count
       if (n >= 3 || recent >= 2) {
         const names = seq.map((s) => signatureById(s)?.name || s).join(" → ");
         this.raise(`campaign:${fp}`, {
@@ -183,7 +183,7 @@ export class Waves {
     if (times.length < 2) return null;
     const half = t - 15 * MIN, early = times.filter((x) => x < half).length, late = times.length - early;
     const perHour = (late / 15) * 60;
-    return { perHour: Math.round(perHour), nextHour: Math.round(perHour), trend: late > early * 1.3 ? "rising" : late < early * 0.7 ? "falling" : "steady" };
+    return { at: t, perHour: Math.round(perHour), nextHour: Math.round(perHour), trend: late > early * 1.3 ? "rising" : late < early * 0.7 ? "falling" : "steady" };
   }
 
   // who to add to an alert: everyone so far when it opens (at most 300), then only the newcomer
@@ -204,11 +204,12 @@ export class Waves {
     if (a.arrivals.length > 500) a.arrivals.splice(0, a.arrivals.length - 500);
     // members: the last 300 addresses, kept in step with `known` (a wave of
     // 50,000 addresses must not cost 50,000 steps a request)
-    const members = added.length ? [...(a.members || []), ...added] : (a.members || []);
+    const members = a.members || [];
+    for (const ip of added) members.push(ip);
     if (members.length > 300) for (const ip of members.splice(0, members.length - 300)) knew.delete(ip);
     Object.assign(a, x, { last: t, members });
     a.sev = SEV[x.sev] >= before ? x.sev : a.sev;
-    a.forecast = this.forecast(a, t);
+    if (fresh || !a.forecast || !(t - a.forecast.at < 1000)) a.forecast = this.forecast(a, t);      // once a second says as much as once a request
     this.alerts.set(key, a);
     if (this.alerts.size > 400) {
       // closed ones first; in a huge wave the quietest open one goes too

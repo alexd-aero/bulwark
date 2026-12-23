@@ -318,3 +318,80 @@ test("fast even when every URL is new (no cache to help): well under 100 µs a r
   const us = ((performance.now() - t0) * 1000) / 12000;
   assert.ok(us < 100, `${us.toFixed(1)} µs a request`);
 });
+
+// ------------------------------------------------------------------ 3.2: behind the login, slow scans, learned paths
+test("a tunnel behind the login: probes answered 401 count, once per path; people who aren't signed in yet are safe", () => {
+  const c = clock(), g = new Guard({ now: c.now });
+  const at = (ip, path, st, x = {}) => req(g, ip, path, { access: "login", host: "app.example", ...x }, st);
+  // a WordPress scan that hears nothing but 401
+  let r;
+  for (const p of ["/wp-login.php", "/wp-admin/", "/xmlrpc.php", "/wp-json/users?page=1", "/wp-sitemap-users-1.xml", "/blog/wp-login.php"]) r = at("198.51.100.60", p, 401);
+  assert.equal(at("198.51.100.60", "/", 401).r?.status, 403, "banned");
+  assert.ok(g.bans.get("198.51.100.60").until - Date.now() <= 3600e3 + 1000, "for an hour: probes alone");
+  // somebody reloading the page of an app of theirs before signing in
+  for (let i = 0; i < 30; i++) r = at("198.51.100.61", "/wp-admin/", i % 2 ? 401 : 302);
+  assert.equal(at("198.51.100.61", "/", 401).r, null);
+  // a session that ended while a page was open: everything it polls is 401, and all of it is here
+  for (const s of "abcdefghijklmnopqrstuvwxyz") at("198.51.100.62", `/${s}api/x`, 200);
+  for (let k = 0; k < 4; k++) for (const s of "abcdefghijklmnopqrstuvwxyz") r = at("198.51.100.62", `/${s}api/x`, 401);
+  assert.equal(r.r, null); assert.equal(r.info._bw.sig, undefined);
+  // the app's own 401 on a public tunnel says nothing about what is here
+  for (const p of ["/wp-login.php", "/wp-admin/", "/xmlrpc.php", "/wp-json/users", "/a/wp-login.php", "/b/wp-login.php"]) r = at("198.51.100.63", p, 401, { access: "public", ipChecks: false });
+  assert.equal(g.bans.has("198.51.100.63"), false);
+});
+
+test("a slow scan: a path every minute still adds up", () => {
+  const c = clock(), g = new Guard({ now: c.now });
+  let banned = 0;
+  for (let i = 0; i < 100 && !banned; i++) { c.add(30e3); if (req(g, "198.51.100.70", `/thing-${i}`, {}, 404).r?.status === 403) banned = i; }
+  assert.ok(banned > 40, `banned after ${banned}`);
+  // a visitor who finds a few broken links among many pages
+  for (let i = 0; i < 100; i++) { c.add(30e3); assert.equal(req(g, "198.51.100.71", i % 5 ? `/post-${i}` : `/gone-${i}`, {}, i % 5 ? 200 : 404).r, null); }
+});
+
+test("behaviour on top of a probe is no payload", () => {
+  const c = clock(), g = new Guard({ now: c.now });
+  for (let i = 0; i < 40; i++) req(g, "198.51.100.72", `/w${i}${i > 24 ? ".php" : ""}`, {}, 404);
+  assert.equal(g.scores.get("198.51.100.72")?.payloads || 0, 0);
+});
+
+test("learned paths: what several attackers from different networks asked for, and nothing you have", async () => {
+  const { Hunted, huntedKey } = await import("../core/hunted.mjs");
+  const { mkdtempSync } = await import("node:fs"); const { tmpdir } = await import("node:os"); const { join } = await import("node:path");
+  const file = join(mkdtempSync(join(tmpdir(), "bw-")), "hunted.json"), ch = [];
+  const h = new Hunted({ file, onChange: (x) => ch.push(x) });
+  const bad = (ip, path) => h.feed({ ip, path, st: 403, t: Date.now() }, { hostile: true });
+  for (const p of ["/", "/admin", "/robots.txt", "/favicon.ico", "/.well-known/openid-configuration", "/img/logo.png", "/__gate/unlock", "/sw.js"]) assert.equal(huntedKey(p), null, p);
+  assert.equal(huntedKey("//Odd//Thing.cfg/?x=1"), "/odd/thing.cfg");
+  for (const ip of ["198.51.100.1", "198.51.100.2", "198.51.100.3", "198.51.100.4", "198.51.100.5"]) bad(ip, "/odd/thing.cfg");
+  assert.deepEqual(h.list(), [], "one network isn't several attackers");
+  bad("203.0.113.1", "/odd/thing.cfg"); bad("192.0.2.1", "/odd/thing.cfg?a=1");
+  assert.deepEqual(h.list(), ["/odd/thing.cfg"]);
+  // a page of yours is never learned, and forgotten the moment you open it
+  for (const ip of ["198.51.100.1", "203.0.113.1", "192.0.2.1", "192.0.2.2"]) bad(ip, "/notes/today.txt");
+  assert.equal(h.list().length, 2);
+  h.feed({ ip: "192.0.2.77", path: "/notes/today.txt", st: 200 }, { mine: true });
+  assert.deepEqual(h.list(), ["/odd/thing.cfg"]); assert.deepEqual(ch.at(-1), { add: [], del: ["/notes/today.txt"] });
+  for (const ip of ["198.51.100.8", "203.0.113.8", "192.0.2.8", "192.0.2.9"]) bad(ip, "/notes/today.txt");
+  assert.equal(h.list().length, 1);
+  h.save();
+  assert.deepEqual(new Hunted({ file }).list(), ["/odd/thing.cfg"], "kept over a restart");
+  // the guard: a probe, counted only when it isn't here
+  const g = new Guard(); g.apply({ t: "state", hunted: h.list() });
+  assert.equal(req(g, "198.51.100.80", "/odd/thing.cfg", {}, 404).info._bw.sig, "hunted-path");
+  assert.equal(g.scores.get("198.51.100.80").score, 2);
+  req(g, "198.51.100.81", "/odd/thing.cfg", {}, 200);
+  assert.equal(g.scores.get("198.51.100.81").score, 0);
+  g.apply({ t: "hunted", add: ["/x/y.z"], del: ["/odd/thing.cfg"] });
+  assert.equal(req(g, "198.51.100.82", "/odd/thing.cfg", {}, 404).info._bw.sig, undefined);
+  assert.equal(req(g, "198.51.100.82", "/x/y.z", {}, 404).info._bw.sig, "hunted-path");
+});
+
+test("Nextcloud's status page and a file manager naming a dotfile are no payloads; hunting for them still is", () => {
+  assert.notEqual(inspect({ path: "/status.php" }).score, 3);
+  for (const p of ["/api/ws/1/fs/stat?path=%2Fhome%2Fbob%2F.bash_history", "/api/files/read?path=/home/bob/.aws/credentials"]) { const v = inspect({ path: p }); assert.equal(v.score, 1, p); assert.ok(v.probe, p); }
+  for (const p of ["/.bash_history", "/download?file=/home/bob/.bash_history", "/api/files/read?path=../../.env", "/fs/stat/.env?x=1"]) assert.equal(inspect({ path: p }).score, 3, p);
+  for (const p of ["/terraform.tfvars", "/.m2/settings.xml", "/_netrc", "/.config/sftp.json", "/config.php.txt"]) assert.equal(inspect({ path: p }).score, 3, p);
+  for (const p of ["/images/debian/2/c/db.gz", "/redis.conf", "/website.zip", "/cvs/Root", "/@vite/client", "/login/livewire/update"]) { const v = inspect({ path: p }); assert.ok(v.probe, p); }
+  for (const p of ["/livewire/update", "/config", "/downloads/file.tar.gz", "/docs/settings.html", "/js/app.js"]) assert.equal(inspect({ path: p }).id, null, p);
+});

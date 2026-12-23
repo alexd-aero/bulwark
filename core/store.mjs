@@ -54,6 +54,16 @@ export class Logs {
     for (const fn of this.subs) { try { fn(e); } catch { /* a closed stream */ } }
     return e;
   }
+  // every line of the last days, oldest first, a day at a time
+  async each(fn, days) {
+    for (const d of this.days().slice(-days)) {
+      let n = 0;
+      for await (const l of createInterface({ input: createReadStream(join(this.dir, d + ".jsonl")) })) {
+        try { fn(JSON.parse(l)); } catch { /* torn line */ }
+        if (++n % 5000 === 0) await new Promise((r) => setTimeout(r, 5));      // a long log doesn't hold the app up
+      }
+    }
+  }
   // what a full day still writes: anything that was not a plain pass
   static worth(e) { return !!e.sig || (e.dec && e.dec !== "pass" && e.dec !== "seen"); }
   flush() {

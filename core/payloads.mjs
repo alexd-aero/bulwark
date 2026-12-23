@@ -29,7 +29,7 @@ import { SEVERITY, DROP_AT, categoryById, sevPoints, sevRank } from "./taxonomy.
 
 // Raised whenever the signatures learn something: the app then reads its log
 // again with them (Brain.rescan), so what slipped past before is caught now.
-export const SIGNATURES_VERSION = 6;
+export const SIGNATURES_VERSION = 7;
 
 // in: where it is looked for. path: the path only (decoded, collapsed and as
 // sent); url: the path and the query; query: the query values only.
@@ -168,9 +168,15 @@ export const SIGNATURES = [
     /(^|\/)\.vscode\/sftp\.json$/i, /(^|\/)sftp-config\.json$/i, /(^|\/)\.idea\/(workspace|datasources|dataSources)\.xml$/i),
   S("config-leak", "config & secret files", "secrets", "critical", /wp-config\.php/i, /(^|\/)(config|settings|database|secrets?|credentials|parameters|local_settings)\.(ya?ml|ini|bak|old|sql|php\.bak|php~|php\.save|php\.swp|inc)$/i,
     /(^|\/)(configuration\.php|localsettings\.php|config\.inc\.php)(\.bak|\.old|~|\.save|\.txt)$/i),
-  S("backup", "backups & dumps", "secrets", "critical", { in: "path" }, /^\/(?:[^/]+\/)?[\w.-]*\.(sql|sql\.gz|sql\.zip|sqlite3?|db|mdb|dump)$/i, /(^|\/)(backup|backups|dump|db|database|site|www|html|wwwroot|web|public_html|htdocs|data)\.(zip|tar|tar\.gz|tgz|rar|7z|gz|bz2)$/i),
-  S("backup-deep", "backup files (deep in the tree)", "secrets", "medium", { in: "path", probe: true }, /\/[^/]+\/[^/]+\/.*\.(sql|sql\.gz|bak|old|swp)$/i, /^\/(?:[^/]+\/)?[\w.-]*\.(bak|old|swp|orig|save)$/i),
-  S("info-leak", "debug pages & build files", "secrets", "critical", /(^|\/)(phpinfo|info|pi|test|i|php_info|infophp|php-info|phpversion|status)\.php([~.][\w.]*)?$/i, /(^|\/)phpinfo\/?$/i, /\/debug\/default\/(view|index)/i, /\/(__debug__|_debugbar\/open|telescope)(\/|$)/i, /(^|\/)heapdump(\.hprof)?$/i, /\/(server-info|_profiler|_debugbar|elmah\.axd|trace\.axd)(\/|$)/i,
+  S("backup", "backups & dumps", "secrets", "critical", { in: "path" }, /^\/(?:[^/]+\/)?[\w.-]*\.(sql|sql\.gz|sql\.zip|sqlite3?|db|mdb|dump)$/i, /^\/(?:[^/]+\/){0,2}(backup|backups|dump|db|database|site|www|html|wwwroot|web|public_html|htdocs|data)\.(zip|tar|tar\.gz|tgz|rar|7z|gz|bz2)$/i),
+  S("backup-deep", "backup files (deep in the tree)", "secrets", "medium", { in: "path", probe: true }, /\/[^/]+\/[^/]+\/.*\.(sql|sql\.gz|bak|old|swp)$/i, /\/(backup|backups|dump|db|database|wwwroot|public_html|htdocs)\.(zip|tar|tar\.gz|tgz|rar|7z|gz|bz2)$/i, /^\/(?:[^/]+\/)?[\w.-]*\.(bak|old|swp|orig|save)$/i),
+  // files that hold a login and nothing else, asked for at the top or one folder down (deeper, it may be a
+  // repository or a file browser showing one)
+  S("credential-file", "files that hold passwords & keys", "secrets", "critical", { in: "path" },
+    /^\/(?:[\w.~-]+\/)?(?:[._](?:netrc|msmtprc|esmtprc|credentials|sh_history|irb_history|ksh_history|composer-auth\.json|git-credential-store)|authorized_keys|(?:terraform|secrets?|prod(?:uction)?|staging|dev)(?:\.auto)?\.tfvars(?:\.json)?|recentservers\.xml|filezilla\.xml|sitemanager\.xml|robomongo\.json|ftpsync\.settings|ftp-sync\.json|dockerrun\.aws\.json|serviceaccountcredentials\.json|ssh[-_]config(?:\.json)?|(?:aws|db|database|ftp|smtp|mail)[-_]credentials\.(?:ini|inc|php|txt|cfg|conf)|wp-config\.txt)$/i,
+    /^\/(?:root\/|home\/[\w.-]+\/)?\.(?:m2\/settings(?:-security)?\.xml|pip\/pip\.conf|nuget\/nuget\.config|dbeaver\/credentials-config\.json|chef\/(?:config\.rb|knife\.rb|[\w.-]+\.pem)|chalice\/config\.json|circleci\/ssh-config|config\/(?:sftp\.json|[\w-]+\/credentials(?:\/[\w.-]+)?|rclone\/rclone\.conf|filezilla\/[\w.-]+)|composer\/auth\.json|terraform\.d\/credentials\.tfrc\.json|envs\/[\w./-]+)$/i,
+    /^\/(?:[\w.-]+\/)?[\w.-]+\.(?:php|asp|aspx|jsp|config|inc)\.txt$/i, /(^|\/)\.idea\/(?:deployment|webservers|sshconfigs|databasesettings)\.xml$/i),
+  S("info-leak", "debug pages & build files", "secrets", "critical", /(^|\/)(phpinfo|info|pi|test|i|php_info|infophp|php-info|phpversion)\.php([~.][\w.]*)?$/i, /(^|\/)phpinfo\/?$/i, /\/debug\/default\/(view|index)/i, /\/(__debug__|_debugbar\/open|telescope)(\/|$)/i, /(^|\/)heapdump(\.hprof)?$/i, /\/(server-info|_profiler|_debugbar|elmah\.axd|trace\.axd)(\/|$)/i,
     /\/storage\/logs\/laravel\.log/i, /(^|\/)(web\.config|appsettings(\.\w+)?\.json|docker-compose\.ya?ml|\.gitlab-ci\.yml|\.travis\.yml|\.circleci\/config\.yml|secrets\.json|credentials\.json|service-account\.json|firebase\.json|\.git-credentials|terraform\.tfstate(\.backup)?)$/i,
     /(^|\/)\.terraform(\/|$)/i, /(^|\/)(debug|error|access|laravel|production)\.log$/i),
   S("java-admin", "Java / Spring admin endpoints", "secrets", "critical", /\/(actuator;?\/(env|heapdump|threaddump|configprops|mappings|logfile|beans|gateway|shutdown|restart|refresh|loggers|jolokia)|_ignition\/health-check|telescope\/requests|jolokia(\/|$))/i, /\/actuator;\//i, /\/manager\/(text|status)\b/i,
@@ -234,10 +240,17 @@ export const SIGNATURES = [
   S("secret-probe", "config & build files a site may serve", "secrets", "medium", { in: "path", probe: true }, /^\/(config|settings|app\.config|runtime-config|env-config|env|aws-exports|firebase-config|constants|secrets?)\.(js|json|txt)$/i, /^\/config\/config\.js$/i,
     /(^|\/)(composer|package|bower)(-lock)?\.(json|lock)$/i, /(^|\/)(dockerfile|vagrantfile|makefile|gemfile(\.lock)?|requirements\.txt|go\.mod|cargo\.toml|\.gitignore|\.dockerignore|\.dockerenv|\.editorconfig|\.php_cs(\.cache|\.dist)?|\.eslintrc(\.json)?)$/i,
     /(^|\/)(key|sa|auth|keys|access|api[-_]?keys?)\.json$/i, /(^|\/)(swagger|openapi)(-ui)?(\.(json|ya?ml|html))?$|\/(v[123]\/)?api-docs\b/i, /(^|\/)vendor\/composer\/installed\.json$/i, /(^|\/)nbproject\//i, /^\/(credentials|info|env|server-info|metrics|version)$/i),
+  S("leak-probe", "files that give a server away", "secrets", "medium", { in: "path", probe: true },
+    /^\/(?:[\w.-]+\/)?(?:\.(?:bashrc|bash_profile|bash_logout|zshrc|zshenv|profile|vimrc|gitconfig|flowconfig|babelrc|npmignore|htgroup|platform\.app\.yaml)|procfile|ecosystem\.config\.(?:c?js|json)|(?:pip|redis|nginx|httpd|apache2?|supervisord|php-fpm|my|mongod?|pgbouncer)\.conf|php\.ini|my\.cnf|nuget\.config|settings\.xml|appspec\.ya?ml|amplify\.ya?ml|amplifyconfiguration\.json|google-services\.json|googleservice-info\.plist|npm-shrinkwrap\.json|launchsettings\.json|config\.(?:py|rb|ts|toml|properties)|secrets\.(?:py|rb|ts|js|toml)|app\.config|cpanel\.config|deploy(?:ment)?(?:-config)?\.(?:sh|json|ya?ml)|(?:build|ci|install|setup|backup|start|run)\.sh|sftp\.json|(?:firebase|ui|firestore)-debug\.log|errors?\.(?:log|txt)|serverless\.ya?ml|wrangler\.toml|ansible\.cfg|inventory\.ini|hosts\.ini)$/i,
+    /^\/(?:[\w.-]+\/)?env(?:ironment)?[.-](?:js|production(?:\.js)?|development(?:\.js)?|staging(?:\.js)?|local(?:\.js)?|config\.js|backup|bak|old)$/i, /^\/(?:config|js|assets|app|static|src)\/(?:runtime-)?(?:env|config)(?:-config)?\.(?:js|json)$/i,
+    /^\/(?:app|source|src|code|project|old|new|release|deploy|files?|archive|website|web(?:app|site)?|full|latest|prod(?:uction)?|dist|build|server|api|admin|home|root|wp-content)\.(?:zip|tar|tar\.gz|tgz|rar|7z|bz2)$/i,
+    /^\/(?:cvs\/(?:root|entries|repository)|_darcs\/|\.fslckout$|_fossil_$)/i, /^\/(?:proc|etc|var|root|home)\/(?!.*\.(?:css|js|png|svg|html?)$)[\w./-]+$/i),
+  S("dev-server", "a development server left open", "recon", "low", { in: "path", probe: true }, /^\/(?:@vite\/client|@id\/|@react-refresh|\.vite\/|__vite_ping|_next\/webpack-hmr|sockjs-node\/|webpack-dev-server|__webpack_hmr|__open-in-editor|_nuxt\/@)/i),
+  S("livewire-sweep", "Livewire update endpoints tried under every page", "recon", "low", { in: "path", probe: true, cve: "CVE-2025-54068" }, /^\/.+\/livewire\/update$/i),
   S("infra-probe", "monitoring & admin consoles", "infra", "low", { in: "path", probe: true }, /^\/(hystrix\.stream|_stats|jmx|beans|mappings|configprops)\/?$/i),
-  S("wp-users", "WordPress user enumeration", "recon", "low", { probe: true }, /\/wp-json\/wp\/v2\/users\b|[?&]rest_route=\/wp\/v2\/users|[?&]author=\d+$/i),
+  S("wp-users", "WordPress user enumeration", "recon", "low", { probe: true }, /\/wp-json\/(?:wp\/v2\/)?users\b|[?&]rest_route=\/wp\/v2\/users|[?&]author=\d+$/i),
   S("graphql-introspection", "GraphQL schema introspection", "recon", "medium", Q, /__schema\b|__type\s*\(/i),
-  S("wordpress", "WordPress logins", "bruteforce", "low", { in: "path", probe: true }, /(^|\/)(wp-login|wp-admin|xmlrpc)/i),
+  S("wordpress", "WordPress logins", "bruteforce", "low", { in: "path", probe: true }, /(^|\/)(wp-login|wp-admin|xmlrpc)/i, /(^|\/)(?:wp-sitemap-users-\d+|author-sitemap)\.xml$|\/wp-json\/(?:rankmath|yoast)\b/i),
   S("db-admin", "database admin panels", "bruteforce", "low", { in: "path", probe: true }, /(^|\/)(phpmyadmin|pma|myadmin|mysql|adminer|phppgadmin|pgadmin|sqladmin|dbadmin)(\/|\.php|$)/i),
   S("vpn-panel", "VPN, mail & admin panels", "bruteforce", "low", { in: "path", probe: true }, /(^|\/)(manager\/html|owa|ecp|autodiscover|remote\/login|dana-na|global-protect|geoserver|druid|nacos|jenkins|solr|axis2|jmx-console|hudson|weblogic|ofbiz|cpanel|whm|webmail|plesk|zabbix)(\/|$)/i),
   S("device", "device & legacy paths", "recon", "low", { in: "path", probe: true }, /(^|\/)(cgi-bin|hnap1|onvif|reportserver|api\/jsonws|level\/15|mgmt|fcgi-bin|cgi-mod)(\/|$)/i),
@@ -303,6 +316,7 @@ export const DYNAMIC = [
   S("content-discovery", "content discovery (wordlist scanning)", "recon", "high"),
   S("brute-force", "login brute force", "bruteforce", "high"),
   S("method-fuzz", "HTTP method fuzzing", "recon", "medium"),
+  S("hunted-path", "a path only attackers ask for", "recon", "low", { probe: true }),
   S("probe-sweep", "a sweep for software and secrets", "recon", "high"),
   S("multi-vector", "many kinds of attack from one address", "recon", "high"),
 ];
@@ -389,6 +403,7 @@ const PLAIN = /^[\w .,\-]*$/;
 const CMD_NAME = /^(cmd|exec|execute|command|cmdline|shell|run|system|passthru|c|e|x)$/i;
 const sqlHit = (r) => (r ? { id: "sqli", ...r } : null);
 const xssHit = (r) => (r ? { id: "xss", ...r } : null);
+const FILE_API = /\/(?:fs|files?|file[-_]?manager|file[-_]?browser|explorer|sftp)\/[\w-]+\/?$/i;
 // a request target (path?query): everything it says, cached
 function target(raw) {
   const n = normalize(raw);
@@ -399,6 +414,13 @@ function target(raw) {
   const query = params.join("&");
   const strs = { path: paths, query: query ? [query] : [], url: query ? [...new Set([...paths, `${paths[0]}?${query}`, opaque(n.raw)])] : paths };
   matchAll(SIGNATURES, strs, out, seen);
+  // a file manager's own request (/api/fs/stat?path=/home/bob/.bash_history) names the file somebody
+  // clicked on: the name alone is a probe there, not a hunt. What the path itself asks for still counts
+  if (query && FILE_API.test(paths[0]) && query.indexOf("..") < 0 && out.some((h) => h.cat === "secrets")) {
+    const own = [];
+    matchAll(SIGNATURES, { path: paths, query: [], url: paths }, own, new Set());
+    for (const h of out) if (h.cat === "secrets" && !own.some((o) => o.id === h.id)) { h.sev = "low"; h.probe = true; h.why = "a file manager asking about a file"; }
+  }
   // serialized objects are long base64: looked for in the values the opaque rule set aside
   if (!seen.has("deser")) for (const [, v] of n.params) if (opaqueValue(v) && /^(rO0AB|AAEAAAD\/{5}|aced0005)/i.test(v)) { out.push(hit("deser")); seen.add("deser"); break; }
   // value by value: every detector that judges meaning (lexers.mjs, detect.mjs)
