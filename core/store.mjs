@@ -106,7 +106,7 @@ export class Logs {
     if (f.since && e.t < f.since) return false;
     if (f.until && e.t > f.until) return false;
     if (f.before && e.id >= f.before) return false;
-    if (q && !`${e.ip} ${e.host} ${e.m} ${e.path} ${e.ua} ${e.ref} ${e.why || ""} ${e.org || ""} ${e.cc}`.toLowerCase().includes(q)) return false;
+    if (q && !`${e.ip} ${e.host} ${e.m} ${e.path} ${e.ua} ${e.ref} ${e.why || ""} ${e.org || ""} ${e.cc} ${e.trace || ""} ${e.ray || ""}`.toLowerCase().includes(q)) return false;
     return true;
   }
   async query(f = {}) {

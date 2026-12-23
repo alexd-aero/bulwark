@@ -1,157 +1,112 @@
-// Charts on canvas, no libraries. Every chart keeps its scale and layout from
-// one refresh to the next (a "stable" picture: nothing jumps when data arrives).
+// The charts, on canvas, no libraries. Colours come from the theme's tokens (read when
+// drawing), and a chart keeps its scale from one refresh to the next: nothing jumps.
+import { fmtN, h } from "./ui.js?v=3.1.0";
 
 const DPR = () => Math.min(2, window.devicePixelRatio || 1);
-const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
-export const fmtN = (n) => (n == null ? "–" : n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e4 ? (n / 1e3).toFixed(1) + "k" : Math.round(n).toLocaleString());
-const niceMax = (v) => { if (v <= 5) return 5; const p = 10 ** Math.floor(Math.log10(v)); for (const m of [1, 2, 2.5, 5, 10]) if (m * p >= v) return m * p; return 10 * p; };
-function fit(canvas, h) {
+export const token = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const MONO = '11px "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace';
+const niceMax = (v) => { if (v <= 4) return 4; const p = 10 ** Math.floor(Math.log10(v)); for (const m of [1, 1.2, 1.6, 2, 2.4, 3.2, 4, 6, 8, 10]) if (m * p >= v && Number.isInteger((m * p) / 4)) return m * p; return Math.ceil(v / 4) * 4; };
+function fit(canvas, height) {
   const w = canvas.parentElement.clientWidth, d = DPR();
-  if (canvas.width !== Math.round(w * d) || canvas.height !== Math.round(h * d)) { canvas.width = Math.round(w * d); canvas.height = Math.round(h * d); canvas.style.height = h + "px"; }
-  const ctx = canvas.getContext("2d"); ctx.setTransform(d, 0, 0, d, 0, 0);
-  return { ctx, w, h };
+  if (canvas.width !== Math.round(w * d) || canvas.height !== Math.round(height * d)) { canvas.width = Math.round(w * d); canvas.height = Math.round(height * d); canvas.style.height = `${height}px`; }
+  const ctx = canvas.getContext("2d"); ctx.setTransform(d, 0, 0, d, 0, 0); ctx.clearRect(0, 0, w, height);
+  return { ctx, w };
 }
-const timeLabel = (t, step) => {
-  const d = new Date(t);
-  return step >= 86400e3 ? d.toLocaleDateString([], { month: "short", day: "numeric" })
-    : step >= 3600e3 ? d.toLocaleString([], { month: "short", day: "numeric", hour: "2-digit" })
-    : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-};
-
-// ------------------------------------------------------------------ the big time chart
-// series: [{key, label, color}] stacked as bars; line: {key, label, color} drawn over (own axis)
-export class TimeChart {
-  constructor(el, { height = 300, series, line }) {
-    this.el = el; this.height = height; this.series = series; this.line = line;
-    el.classList.add("chart");
-    el.innerHTML = '<canvas></canvas><div class="tip"></div>';
+const label = (t, step, span) => { const d = new Date(t);
+  return span > 3 * 86400e3 ? d.toLocaleDateString([], { month: "short", day: "numeric" }) : span > 86400e3 * 1.5 ? d.toLocaleString([], { weekday: "short", hour: "numeric" }) : d.toLocaleTimeString([], { hour: "numeric", minute: step < 3600e3 && span < 12 * 3600e3 ? "2-digit" : undefined }); };
+const range = (t, step) => { const a = new Date(t), b = new Date(t + step), o = { hour: "numeric", minute: "2-digit" }, day = a.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
+  return step >= 86400e3 ? day : `${day}, ${a.toLocaleTimeString([], o)} – ${b.toLocaleTimeString([], o)}`; };
+function axis(ctx, data, x, w, y) {
+  const n = data.points.length, span = data.step * n, every = Math.max(1, Math.ceil(n / Math.max(2, Math.floor((w - x(0)) / 104))));
+  ctx.font = MONO; ctx.fillStyle = token("--t3"); ctx.textBaseline = "alphabetic"; ctx.textAlign = "center";
+  for (let i = Math.floor(every / 2); i < n; i += every) { const s = label(data.points[i].t, data.step, span), hw = ctx.measureText(s).width / 2; ctx.fillText(s, Math.min(w - hw - 2, Math.max(hw + 2, x(i))), y); }
+}
+class Base {
+  constructor(el, height) {
+    this.el = el; this.height = height;
+    el.classList.add("chart"); el.innerHTML = '<canvas></canvas><div class="tip"></div>';
     this.canvas = el.querySelector("canvas"); this.tip = el.querySelector(".tip");
-    this.hover = -1; this.max = 0; this.lmax = 0;
-    this.canvas.addEventListener("mousemove", (e) => { const r = this.canvas.getBoundingClientRect(); this.pick(e.clientX - r.left); });
-    this.canvas.addEventListener("mouseleave", () => { this.hover = -1; this.tip.style.display = "none"; this.draw(); });
-    new ResizeObserver(() => this.draw()).observe(el);
+    const move = (e) => { const r = this.canvas.getBoundingClientRect(); this.pick(e.clientX - r.left, e.clientY - r.top); };
+    this.canvas.addEventListener("pointermove", move); this.canvas.addEventListener("pointerdown", move);
+    this.canvas.addEventListener("pointerleave", () => { this.hover = null; this.tip.style.display = "none"; this.draw(); });
+    this.ro = new ResizeObserver(() => this.draw()); this.ro.observe(el);
+    this.theme = () => this.draw(); addEventListener("bulwark-theme", this.theme);
   }
-  set(data) {
+  destroy() { this.ro.disconnect(); removeEventListener("bulwark-theme", this.theme); }
+  place(x, y) { const t = this.tip, W = this.el.clientWidth; t.style.display = "block"; const w = t.offsetWidth; t.style.left = `${Math.max(4, x + 16 + w > W ? x - 16 - w : x + 16)}px`; t.style.top = `${Math.max(0, y)}px`; }
+}
+
+// Stacked bars over time. series: [{key, label, color: a token's name}], the first at the bottom.
+export class TimeChart extends Base {
+  constructor(el, { height = 250 } = {}) { super(el, height); this.hover = null; this.max = 0; this.L = 46; this.R = 10; this.T = 12; this.B = 28; }
+  set(data, series) {
+    if (series !== this.series) { this.max = 0; this.series = series; }
     this.data = data;
-    const peak = Math.max(1, ...data.points.map((p) => this.series.reduce((a, s) => a + (p[s.key] || 0), 0)));
-    const lpeak = this.line ? Math.max(1, ...data.points.map((p) => p[this.line.key] || 0)) : 1;
-    // the scale only grows quickly, and shrinks slowly: steady from one refresh to the next
-    this.max = niceMax(peak > this.max || peak < this.max * 0.4 ? peak : this.max);
-    this.lmax = niceMax(lpeak > this.lmax || lpeak < this.lmax * 0.4 ? lpeak : this.lmax);
+    const peak = Math.max(1, ...data.points.map((p) => series.reduce((a, s) => a + (p[s.key] || 0), 0)));
+    this.max = niceMax(peak > this.max || peak < this.max * 0.4 ? peak : this.max);          // grows at once, shrinks only when it's far too tall
     this.draw();
   }
-  geom() { const { w } = { w: this.canvas.parentElement.clientWidth }; return { L: 44, R: this.line ? 44 : 12, T: 10, B: 26, w }; }
   pick(x) {
     if (!this.data) return;
-    const { L, R, w } = this.geom(), n = this.data.points.length, bw = (w - L - R) / n;
-    const i = Math.floor((x - L) / bw);
-    this.hover = i >= 0 && i < n ? i : -1;
-    this.draw();
-    if (this.hover < 0) { this.tip.style.display = "none"; return; }
-    const p = this.data.points[i];
-    this.tip.innerHTML = `<div class="t">${new Date(p.t).toLocaleString()}</div>` +
-      [...this.series].reverse().map((s) => `<div class="r"><span><i style="background:${s.color}"></i>${s.label}</span><b>${fmtN(p[s.key] || 0)}</b></div>`).join("") +
-      (this.line ? `<div class="r"><span><i style="background:${this.line.color}"></i>${this.line.label}</span><b>${fmtN(p[this.line.key] || 0)}</b></div>` : "");
-    this.tip.style.display = "block";
-    const tx = L + (i + 0.5) * bw;
-    this.tip.style.left = Math.min(w - this.tip.offsetWidth - 4, Math.max(4, tx + 12)) + "px";
-    this.tip.style.top = "8px";
+    const n = this.data.points.length, bw = (this.el.clientWidth - this.L - this.R) / n, i = Math.floor((x - this.L) / bw);
+    this.hover = i >= 0 && i < n ? i : null; this.draw();
+    if (this.hover === null) { this.tip.style.display = "none"; return; }
+    const p = this.data.points[i], rows = [...this.series].reverse(), all = rows.reduce((a, s) => a + (p[s.key] || 0), 0);
+    this.tip.innerHTML = `<div class="t">${h(range(p.t, this.data.step))}</div>${rows.map((s) => `<div class="r"><span><i style="background:var(${s.color})"></i>${h(s.label)}</span><b>${fmtN(p[s.key] || 0)}</b></div>`).join("")}${rows.length > 1 ? `<div class="r"><span>In all</span><b>${fmtN(all)}</b></div>` : ""}`;
+    this.place(this.L + (i + 0.5) * bw, 6);
   }
   draw() {
-    if (!this.data) return;
-    const { ctx, w, h } = fit(this.canvas, this.height);
-    const { L, R, T, B } = this.geom(), pts = this.data.points, n = pts.length;
-    const ih = h - T - B, iw = w - L - R, bw = iw / n;
-    ctx.clearRect(0, 0, w, h);
-    ctx.font = "11px ui-monospace, Menlo, monospace"; ctx.textBaseline = "middle";
-    // grid
-    for (let g = 0; g <= 4; g++) {
-      const y = T + ih - (ih * g) / 4;
-      ctx.strokeStyle = g ? "rgba(255,255,255,.05)" : "rgba(255,255,255,.12)"; ctx.beginPath(); ctx.moveTo(L, y + 0.5); ctx.lineTo(w - R, y + 0.5); ctx.stroke();
-      ctx.fillStyle = "#5b616a"; ctx.textAlign = "right"; ctx.fillText(fmtN((this.max * g) / 4), L - 8, y);
-      if (this.line) { ctx.textAlign = "left"; ctx.fillStyle = this.line.color + "aa"; ctx.fillText(fmtN((this.lmax * g) / 4), w - R + 8, y); }
-    }
-    // hover column
-    if (this.hover >= 0) { ctx.fillStyle = "rgba(255,255,255,.05)"; ctx.fillRect(L + this.hover * bw, T, bw, ih); }
-    // stacked bars
-    const gap = bw > 6 ? 1 : 0;
+    if (!this.data || !this.el.clientWidth) return;
+    const { ctx, w } = fit(this.canvas, this.height), { L, R, T, B } = this, pts = this.data.points, n = pts.length, ih = this.height - T - B, bw = (w - L - R) / n;
+    ctx.font = MONO; ctx.textBaseline = "middle"; ctx.textAlign = "right";
+    for (const g of [0, 0.5, 1]) { const y = Math.round(T + ih - ih * g) + 0.5; ctx.strokeStyle = token("--line"); ctx.beginPath(); ctx.moveTo(L, y); ctx.lineTo(w - R, y); ctx.stroke(); ctx.fillStyle = token("--t3"); ctx.fillText(fmtN(this.max * g), L - 12, y); }
+    const gap = bw > 9 ? 3 : bw > 5 ? 2 : bw > 3 ? 1 : 0, bar = Math.max(1, Math.min(26, bw - gap)), cols = this.series.map((s) => token(s.color));
+    if (this.hover !== null) { ctx.fillStyle = token("--hover"); ctx.fillRect(L + this.hover * bw, T, bw, ih); }
     for (let i = 0; i < n; i++) {
-      let y = T + ih;
-      for (const s of this.series) {
-        const v = pts[i][s.key] || 0;
-        if (!v) continue;
-        const hh = (v / this.max) * ih;
-        ctx.fillStyle = s.color;
-        ctx.fillRect(L + i * bw + gap / 2, y - hh, Math.max(1, bw - gap), hh);
-        y -= hh;
-      }
+      let y = T + ih; const x = L + i * bw + (bw - bar) / 2, live = this.series.map((s, k) => [pts[i][s.key] || 0, cols[k]]).filter(([v]) => v);
+      ctx.globalAlpha = this.hover === null || this.hover === i ? 1 : 0.55;
+      live.forEach(([v, c], k) => {
+        const top = k === live.length - 1, hh = Math.max(2, (v / this.max) * ih), r = top ? Math.min(3, bar / 2, hh) : 0;
+        ctx.fillStyle = c; ctx.beginPath(); ctx.roundRect(x, y - hh, bar, Math.max(1, hh - (k ? 1 : 0)), [r, r, 0, 0]); ctx.fill(); y -= hh;
+      });
     }
-    // the line
-    if (this.line) {
-      ctx.strokeStyle = this.line.color; ctx.lineWidth = 1.8; ctx.lineJoin = "round"; ctx.beginPath();
-      pts.forEach((p, i) => { const x = L + (i + 0.5) * bw, y = T + ih - ((p[this.line.key] || 0) / this.lmax) * ih; i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
-      ctx.stroke(); ctx.lineWidth = 1;
-      const grad = ctx.createLinearGradient(0, T, 0, T + ih); grad.addColorStop(0, this.line.color + "33"); grad.addColorStop(1, this.line.color + "00");
-      ctx.lineTo(L + (n - 0.5) * bw, T + ih); ctx.lineTo(L + 0.5 * bw, T + ih); ctx.closePath(); ctx.fillStyle = grad; ctx.fill();
-    }
-    // time axis
-    ctx.fillStyle = "#5b616a"; ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
-    const every = Math.max(1, Math.ceil(n / Math.max(2, Math.floor(iw / 90))));
-    for (let i = 0; i < n; i += every) ctx.fillText(timeLabel(pts[i].t, this.data.step), L + (i + 0.5) * bw, h - 8);
+    ctx.globalAlpha = 1;
+    axis(ctx, this.data, (i) => L + (i + 0.5) * bw, w, this.height - 8);
   }
 }
 
-// ------------------------------------------------------------------ patterns over time (heatmap)
-export class Heatmap {
-  constructor(el, { height = 260, onPick } = {}) {
-    this.el = el; this.height = height; this.onPick = onPick;
-    el.classList.add("chart");
-    el.innerHTML = '<canvas></canvas><div class="tip"></div>';
-    this.canvas = el.querySelector("canvas"); this.tip = el.querySelector(".tip");
-    this.canvas.addEventListener("mousemove", (e) => this.move(e));
-    this.canvas.addEventListener("mouseleave", () => { this.tip.style.display = "none"; });
-    new ResizeObserver(() => this.draw()).observe(el);
-  }
-  // data: {step, points}, rows: [{id, name, score}]
+// Patterns over time: a row each, the stronger the busier. Attacks on red, probes on amber.
+export class Heatmap extends Base {
+  constructor(el, { onPick } = {}) { super(el, 200); this.onPick = onPick; this.canvas.addEventListener("click", () => { if (this.hover?.row) this.onPick?.(this.hover.row); }); }
   set(data, rows) { this.data = data; this.rows = rows; this.draw(); }
-  layout() { const w = this.canvas.parentElement.clientWidth, rows = this.rows.length || 1; return { L: Math.min(210, w * 0.32), T: 4, w, rh: Math.max(16, Math.min(26, (this.height - 30) / rows)) }; }
+  geom() { const w = this.el.clientWidth; return { L: Math.min(236, Math.round(w * (w < 560 ? 0.38 : 0.26))), rh: 28, w, cw: (w - Math.min(236, Math.round(w * (w < 560 ? 0.38 : 0.26))) - 4) / this.data.points.length }; }
   draw() {
-    if (!this.data || !this.rows) return;
-    const g = this.layout(), h = Math.max(80, g.rh * this.rows.length + 30);
-    const { ctx, w } = fit(this.canvas, h);
-    ctx.clearRect(0, 0, w, h);
-    const pts = this.data.points, n = pts.length, cw = (w - g.L - 6) / n;
-    let max = 1;
-    for (const p of pts) for (const r of this.rows) max = Math.max(max, p.sig[r.id] || 0);
-    ctx.font = `${w < 500 ? 11 : 12}px Inter, system-ui, sans-serif`; ctx.textBaseline = "middle";
+    if (!this.data || !this.rows || !this.el.clientWidth) return;
+    const g = this.geom(), height = g.rh * this.rows.length + 34, { ctx, w } = fit(this.canvas, height), pts = this.data.points, n = pts.length;
+    let max = 1; for (const p of pts) for (const r of this.rows) max = Math.max(max, p.sig[r.id] || 0);
+    const none = token("--hover"), hot = token("--c-block"), warm = token("--c-drop");
     this.rows.forEach((r, j) => {
-      const y = g.T + j * g.rh;
-      ctx.fillStyle = r.score === 3 ? "#ff8a84" : "#f2c46b"; ctx.textAlign = "right";
-      // a long name is cut to what fits beside the grid (phones too)
-      let label = r.name;
-      while (label.length > 4 && ctx.measureText(label).width > g.L - 14) label = label.slice(0, -2).trimEnd() + "…";
-      ctx.fillText(label, g.L - 10, y + g.rh / 2);
+      const y = j * g.rh, on = this.hover?.j === j;
+      ctx.font = `500 13px Inter, system-ui, sans-serif`; ctx.textBaseline = "middle"; ctx.textAlign = "left"; ctx.fillStyle = token(on ? "--t1" : "--t2");
+      let s = r.name; while (s.length > 4 && ctx.measureText(s).width > g.L - 34) s = `${s.slice(0, -2).trimEnd()}…`;
+      ctx.fillText(s, 26, y + g.rh / 2);
+      ctx.fillStyle = r.score === 3 ? hot : warm; ctx.beginPath(); ctx.roundRect(10, y + g.rh / 2 - 4, 8, 8, 3); ctx.fill();
       for (let i = 0; i < n; i++) {
-        const v = pts[i].sig[r.id] || 0;
-        ctx.fillStyle = v ? (r.score === 3 ? `rgba(255,90,82,${0.18 + 0.82 * Math.sqrt(v / max)})` : `rgba(242,181,60,${0.15 + 0.85 * Math.sqrt(v / max)})`) : "rgba(255,255,255,.025)";
-        ctx.fillRect(g.L + i * cw + 0.5, y + 1.5, Math.max(1, cw - 1), g.rh - 3);
+        const v = pts[i].sig[r.id] || 0, gap = g.cw > 6 ? 2 : g.cw > 3 ? 1 : 0;
+        ctx.globalAlpha = v ? 0.28 + 0.72 * Math.sqrt(v / max) : 1; ctx.fillStyle = v ? (r.score === 3 ? hot : warm) : none;
+        ctx.beginPath(); ctx.roundRect(g.L + i * g.cw, y + 3, Math.max(1, g.cw - gap), g.rh - 6, Math.min(4, g.cw / 3)); ctx.fill();
+        if (v && on && this.hover.i === i) { ctx.globalAlpha = 1; ctx.strokeStyle = token("--t1"); ctx.stroke(); }
       }
+      ctx.globalAlpha = 1;
     });
-    ctx.fillStyle = "#5b616a"; ctx.textAlign = "center"; ctx.font = "11px ui-monospace, Menlo, monospace";
-    const every = Math.max(1, Math.ceil(n / Math.max(2, Math.floor((w - g.L) / 90))));
-    for (let i = 0; i < n; i += every) ctx.fillText(timeLabel(pts[i].t, this.data.step), g.L + (i + 0.5) * cw, h - 10);
+    axis(ctx, this.data, (i) => g.L + (i + 0.5) * g.cw, w, height - 10);
   }
-  move(e) {
-    if (!this.data) return;
-    const r = this.canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, g = this.layout();
-    const n = this.data.points.length, cw = (g.w - g.L - 6) / n, i = Math.floor((x - g.L) / cw), j = Math.floor((y - g.T) / g.rh);
-    const row = this.rows[j], p = this.data.points[i];
+  pick(x, y) {
+    if (!this.data || !this.rows) return;
+    const g = this.geom(), j = Math.floor(y / g.rh), i = Math.floor((x - g.L) / g.cw), row = this.rows[j], p = this.data.points[i];
+    this.hover = row ? { i, j, row } : null; this.canvas.style.cursor = row && this.onPick ? "pointer" : ""; this.draw();
     if (!row || !p) { this.tip.style.display = "none"; return; }
-    this.tip.innerHTML = `<div class="t">${new Date(p.t).toLocaleString()}</div><div class="r"><span>${row.name}</span><b>${fmtN(p.sig[row.id] || 0)}</b></div>`;
-    this.tip.style.display = "block";
-    this.tip.style.left = Math.min(g.w - this.tip.offsetWidth - 4, x + 14) + "px"; this.tip.style.top = Math.max(4, y - 10) + "px";
+    this.tip.innerHTML = `<div class="t">${h(range(p.t, this.data.step))}</div><div class="r"><span>${h(row.name)}</span><b>${fmtN(p.sig[row.id] || 0)}</b></div>`;
+    this.place(x, y + 20);
   }
 }
-
-// "TECHTIES-AS - TechTies Inc." -> "TechTies Inc."; "GOOGLE-CLOUD-PLATFORM" stays
-export const netName = (org) => { const m = /^[A-Z0-9_.-]+ - (.+)$/.exec(String(org || "")); return (m ? m[1] : String(org || "")).trim() || "unknown network"; };

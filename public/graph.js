@@ -11,8 +11,8 @@
 // zoom; "Fit" brings everything back into view, "Tidy up" lays it out again.
 
 const NODE_W = 250, NODE_H = 56, COL_GAP = 150, ROW_GAP = 10, GROUP_GAP = 34;
-const COLORS = { net: "var(--pass-hi)", payload: "var(--block)", probe: "var(--drop)", known: "var(--known)", "out:blocked": "var(--block)",
-  "out:payload": "var(--ban)", "out:lookup": "var(--ban)", "out:list": "var(--ban)", "out:manual": "var(--ban)", "out:ban": "var(--ban)", "out:dropped": "var(--drop)", "out:watched": "var(--pass-hi)" };
+const COLORS = { net: "var(--t2)", payload: "var(--c-block)", probe: "var(--c-drop)", known: "var(--c-check)", "out:blocked": "var(--c-block)",
+  "out:payload": "var(--c-ban)", "out:lookup": "var(--c-ban)", "out:list": "var(--c-ban)", "out:manual": "var(--c-ban)", "out:ban": "var(--c-ban)", "out:dropped": "var(--c-drop)", "out:watched": "var(--t3)" };
 const svgI = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const ICON = {
   server: svgI('<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/>'),
@@ -36,7 +36,7 @@ const fmt = (n) => (n >= 1e4 ? (n / 1e3).toFixed(1) + "k" : Math.round(n || 0).t
 const plural = (n, w, ws = w + "s") => `${fmt(n)} ${n === 1 ? w : ws}`;
 export const netLabel = (org) => { const m = /^[A-Z0-9_.-]+ - (.+)$/.exec(String(org || "")); return (m ? m[1] : String(org || "")).trim() || "unknown network"; };
 const flagOf = (cc) => (/^[A-Z]{2}$/.test(cc || "") ? String.fromCodePoint(...[...cc].map((c) => 127397 + c.charCodeAt(0))) : "");
-const GROUP_LABEL = { payload: "payloads · dropped on sight", probe: "probes · counted, not dropped", known: "known bad · stopped for who they are" };
+const GROUP_LABEL = { payload: "attacks, dropped on sight", probe: "probes, counted", known: "known bad, stopped for who they are" };
 const STAGES = [["Where they come from", "networks"], ["What they tried", "attack patterns"], ["What Bulwark did", "the outcome"]];
 
 export class Workflow {
@@ -88,7 +88,7 @@ export class Workflow {
     // payloads first, then probes, then "known bad" (stopped without trying anything); the busiest on top, "other" last in each
     const typeOf = (x) => (x.known ? "known" : x.score === 3 ? "payload" : "probe"), RANK = { payload: 0, probe: 1, known: 2 };
     const sigs = flow.sigs.filter((x) => used.has(x.id)).sort((a, b) => RANK[typeOf(a)] - RANK[typeOf(b)] || (a.other ? 1 : 0) - (b.other ? 1 : 0) || b.ips - a.ips || b.requests - a.requests);
-    for (const s of sigs) nodes.push({ ...s, col: 1, type: typeOf(s), title: s.name });
+    for (const s of sigs) nodes.push({ ...s, col: 1, type: typeOf(s), title: /^[a-z]/.test(s.name) ? s.name[0].toUpperCase() + s.name.slice(1) : s.name });
     for (const o of flow.outcomes || []) if (used.has(o.id)) nodes.push({ ...o, col: 2, type: "out", title: o.name });
     this.nodes = nodes; this.byId = new Map(nodes.map((n) => [n.id, n]));
     this.edges = [...flow.links, ...(flow.outLinks || [])].filter((l) => this.byId.has(l.a) && this.byId.has(l.b))
@@ -139,7 +139,7 @@ export class Workflow {
     const ban = k !== "out" && n.ips ? n.banned / n.ips : null;
     const stats = k === "out" ? `<span><b>${fmt(n.ips)}</b> ${n.ips === 1 ? "address" : "addresses"}</span>`
       : k === "net" ? `<span><b>${fmt(n.ips)}</b> addr</span>${n.banned ? `<span class="wf-banned"><b>${fmt(n.banned)}</b> banned</span>` : ""}${n.other ? `<span>${fmt(n.count)} nets</span>` : n.dc ? '<span class="wf-tag">hosting</span>' : ""}`
-      : `${n.cat && this.cat(n.cat) ? `<span class="wf-cat" style="--k:${esc(this.cat(n.cat).color)}">${esc(this.cat(n.cat).short)}</span>` : ""}<span><b>${fmt(n.ips)}</b> addr</span>${n.requests && !(n.cat && this.cat(n.cat)) ? `<span><b>${fmt(n.requests)}</b> ${k === "known" ? "req" : "tries"}</span>` : ""}${n.banned ? `<span class="wf-banned"><b>${fmt(n.banned)}</b> banned</span>` : ""}`;
+      : `<span><b>${fmt(n.ips)}</b> addr</span>${n.requests && !n.banned ? `<span><b>${fmt(n.requests)}</b> ${k === "known" ? "req" : "tries"}</span>` : ""}${n.banned ? `<span class="wf-banned"><b>${fmt(n.banned)}</b> banned</span>` : ""}`;
     return `<div class="wf-node ${k}${other}" data-id="${esc(n.id)}" tabindex="0" role="button" aria-label="${esc(n.title)}: ${n.ips} addresses" style="left:${n.x}px;top:${n.y}px;--c:${COLORS[k === "out" ? n.id : k]}">
       ${n.col > 0 ? '<i class="wf-port in"></i>' : ""}${n.col < 2 ? '<i class="wf-port out"></i>' : ""}
       <span class="wf-ic">${icon}</span>
@@ -227,11 +227,11 @@ export class Workflow {
       const by = (c) => this.nodes.filter((n) => n.col === c);
       const outs = by(2), banned = outs.filter((o) => o.id.startsWith("out:") && !["out:dropped", "out:watched"].includes(o.id)).reduce((a, o) => a + o.ips, 0);
       const all = outs.reduce((a, o) => a + o.ips, 0);
-      P.innerHTML = `<div class="wf-p-head"><span class="wf-p-kind">How to read it</span><h3>Left to right, like a workflow</h3></div>
+      P.innerHTML = `<div class="wf-p-head"><span class="wf-p-kind">How to read it</span><h3>Left to right</h3></div>
         <ol class="wf-steps">
-          <li><b>Where they come from.</b> Each card is a network (the company that owns the addresses). Hosting means a data centre: rented servers, rarely a person.</li>
-          <li><b>What they tried.</b> <span class="wf-k payload">Payloads</span> go after secrets or a way in and are dropped on sight; <span class="wf-k probe">probes</span> ask for software that isn't here; <span class="wf-k known">known bad</span> tried nothing: Bulwark knew them already (a blocklist, the lookups, you).</li>
-          <li><b>What Bulwark did.</b> Banned (everywhere, for days), stopped without a ban yet, or only watched.</li>
+          <li><b>Where they come from</b>Each card is a network, the company that owns the addresses. "Hosting" means a data centre: rented servers, rarely a person.</li>
+          <li><b>What they tried</b><span class="wf-k">Attacks</span> go after secrets or a way in and are dropped on sight. <span class="wf-k">Probes</span> ask for software that isn't here. <span class="wf-k">Known bad</span> tried nothing: a blocklist, a lookup or you had them already.</li>
+          <li><b>What Bulwark did</b>Banned everywhere for days, stopped without a ban yet, or only watched.</li>
         </ol>
         <p class="wf-p-note">A line's width is how many addresses took that path. Click a card or a line for the addresses behind it.</p>
         ${all ? `<div class="wf-p-sum"><div><b>${fmt(by(0).reduce((a, n) => a + n.ips, 0))}</b><span>hostile addresses</span></div><div><b>${fmt(banned)}</b><span>banned (${Math.round((100 * banned) / all)}%)</span></div></div>` : ""}`;
@@ -253,24 +253,24 @@ export class Workflow {
   nodePanel(n) {
     if (!n) return;
     const ins = this.edges.filter((e) => e.b === n.id), outs = this.edges.filter((e) => e.a === n.id);
-    const kind = n.type === "net" ? (n.other ? "Networks" : n.dc ? "Hosting network" : "Network") : n.type === "payload" ? "Payload pattern" : n.type === "probe" ? "Probe pattern" : n.type === "known" ? "No pattern" : "Outcome";
+    const kind = n.type === "net" ? (n.other ? "Networks" : n.dc ? "Hosting network" : "Network") : n.type === "payload" ? "Attack" : n.type === "probe" ? "Probe" : n.type === "known" ? "No pattern" : "Outcome";
     const what = n.type === "payload" ? "Requests after secrets or a way in. Nobody needs these, so every one is dropped, and an address that sends them is banned."
       : n.type === "probe" ? "Requests for software that isn't here (an admin page, a CMS). Counted and answered normally; with bad reputation they lead to a ban."
       : n.type === "out" || n.type === "known" ? n.what : n.other ? "The quieter networks, folded into one card so the busy ones stay readable." : `The addresses below belong to ${esc(n.org)}${n.asn ? ` (AS${n.asn})` : ""}.${n.dc ? " A hosting network: rented servers, rarely a person at home." : ""}`;
     const c = n.cat ? this.cat(n.cat) : null;
-    const tax = c ? `<div class="wf-p-tax"><span class="wf-cat" style="--k:${esc(c.color)}">${esc(c.name)}</span>${n.sev ? `<span class="sev sev-${esc(n.sev)}">${esc(n.sev)}</span>` : ""}${n.cve ? `<a class="cve" href="https://nvd.nist.gov/vuln/detail/${esc(n.cve)}" target="_blank" rel="noopener noreferrer">${esc(n.cve)}</a>` : ""}
+    const tax = c ? `<div class="wf-p-tax"><span class="tag">${esc(c.name)}</span>${n.sev && n.sev !== "info" ? `<span class="tag ${n.sev === "critical" ? "bad" : n.sev === "high" ? "warn" : ""}">${esc(n.sev)}</span>` : ""}${n.cve ? `<a class="tag" href="https://nvd.nist.gov/vuln/detail/${esc(n.cve)}" target="_blank" rel="noopener noreferrer">${esc(n.cve)}</a>` : ""}
       ${c.mitre?.length ? `<span class="faint small">ATT&amp;CK ${c.mitre.map(esc).join(", ")}${c.owasp ? ` · OWASP ${esc(c.owasp)}` : ""}</span>` : ""}</div>` : "";
     const ex = (n.examples || []).length ? `<div class="wf-p-sec"><h4>What it looks like</h4><div class="wf-ex">${n.examples.map((p) => `<code>${esc(p)}</code>`).join("")}</div></div>` : "";
     const sections = [
       ins.length ? `<div class="wf-p-sec"><h4>${n.type === "out" ? "After trying" : "Came from"}</h4>${this.conns(ins, "in")}</div>` : "",
       outs.length ? `<div class="wf-p-sec"><h4>${n.type === "net" ? "Tried" : "Then"}</h4>${this.conns(outs, "out")}</div>` : "",
     ].join("");
-    const log = (n.type === "payload" || n.type === "probe") && !n.other && n.sig ? `<button type="button" class="btn sm ghost" data-wflog="${esc(n.sig)}">Its requests in the live log</button>` : "";
+    const log = (n.type === "payload" || n.type === "probe") && !n.other && n.sig ? `<button type="button" class="btn sm" style="margin-top:12px" data-wflog="${esc(n.sig)}">Its requests in the live log</button>` : "";
     this.panel.innerHTML = `<div class="wf-p-head" style="--c:${COLORS[n.type === "out" ? n.id : n.type]}"><span class="wf-p-kind">${kind}</span>
         <button type="button" class="wf-p-x" data-wfclose aria-label="Close">${ICON.close}</button><h3>${esc(n.title)}</h3></div>
       <div class="wf-p-stats"><div><b>${fmt(n.ips)}</b><span>addresses</span></div>${n.type !== "out" ? `<div><b>${fmt(n.banned || 0)}</b><span>banned</span></div>` : ""}<div><b>${fmt(n.requests || 0)}</b><span>${n.type === "payload" || n.type === "probe" ? "tries" : "requests"}</span></div></div>
       ${tax}<p class="wf-p-note">${what}${c?.about ? ` <span class="faint">${esc(c.about)}</span>` : ""}</p>${ex}${sections}
-      <div class="wf-p-sec"><h4>Addresses <span class="wf-p-span">${esc(this.span)}</span></h4><div class="wf-ips"><p class="muted small"><span class="spin"></span> Finding them…</p></div>${log}</div>`;
+      <div class="wf-p-sec"><h4>Addresses <span class="wf-p-span">${esc(this.span)}</span></h4><div class="wf-ips"><p class="muted small"><i class="spin"></i> Finding them…</p></div>${log}</div>`;
     this.loadIps(n.id);
   }
   edgePanel(e) {
@@ -286,7 +286,7 @@ export class Workflow {
         <h3 class="wf-p-path"><button type="button" data-wfnode="${esc(a.id)}">${esc(a.title)}</button>${ICON.arrow}<button type="button" data-wfnode="${esc(b.id)}">${esc(b.title)}</button></h3></div>
       <div class="wf-p-stats"><div><b>${fmt(e.ips)}</b><span>addresses</span></div><div><b>${fmt(e.requests || 0)}</b><span>${b.col === 1 && b.type !== "known" ? "tries" : "requests"}</span></div></div>
       <p class="wf-p-note">${sentence}</p>
-      <div class="wf-p-sec"><h4>Addresses <span class="wf-p-span">${esc(this.span)}</span></h4><div class="wf-ips"><p class="muted small"><span class="spin"></span> Finding them…</p></div></div>`;
+      <div class="wf-p-sec"><h4>Addresses <span class="wf-p-span">${esc(this.span)}</span></h4><div class="wf-ips"><p class="muted small"><i class="spin"></i> Finding them…</p></div></div>`;
     this.loadIps(e.key);
   }
   async loadIps(id) {
@@ -296,11 +296,11 @@ export class Workflow {
     if (JSON.stringify(this.sel) !== want) return;
     const box = this.panel.querySelector(".wf-ips");
     if (!box) return;
-    if (!ips) { box.innerHTML = `<p class="st5 small">${esc(msg || "Could not load them.")}</p>`; return; }
+    if (!ips) { box.innerHTML = `<p class="tone-bad small">${esc(msg || "Could not load them.")}</p>`; return; }
     if (!ips.length) { box.innerHTML = '<p class="muted small">Nobody in this window.</p>'; return; }
     box.innerHTML = `<ul class="wf-ip-list">${ips.slice(0, 200).map((x) => `<li><button type="button" class="wf-ip" data-wfip="${esc(x.ip)}">
         <span class="wf-ip-a">${flagOf(x.cc)} <span class="mono">${esc(x.ip)}</span></span>
-        <span class="wf-ip-m">${x.banned ? '<span class="pill ban">banned</span>' : ""}<span class="mono faint">${fmt(x.n)}</span></span>
+        <span class="wf-ip-m">${x.banned ? '<span class="tag vio">banned</span>' : ""}<span class="mono faint">${fmt(x.n)}</span></span>
         ${x.org ? `<span class="wf-ip-o">${esc(netLabel(x.org))}${x.dc ? " · hosting" : ""}</span>` : ""}</button></li>`).join("")}</ul>
       ${ips.length > 200 ? `<p class="muted small">and ${fmt(ips.length - 200)} more</p>` : ""}`;
   }

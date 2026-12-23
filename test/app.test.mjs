@@ -74,7 +74,7 @@ test("a wave: logged in full, banned, a campaign alert, the graph and the export
     list.push({ t: t0 + i * 10, ip, cc: "US", host: "27715.tunnel.example", m: "GET", path: "/.env", ua: "Go-http-client/1.1", dec: "drop", sig: "env-file", sc: 3, st: 404, b: 9 });
     list.push({ t: t0 + i * 10 + 5, ip, cc: "US", host: "27715.tunnel.example", m: "GET", path: "/.git/config", ua: "Go-http-client/1.1", dec: "ban", sig: "vcs", sc: 3, st: 403, b: 8, why: "sent 2 payloads" });
   }
-  list.push({ t: t0 + 100, ip: "203.0.113.66", cc: "NL", host: "27715.tunnel.example", m: "GET", path: "/", ua: "Mozilla/5.0", dec: "pass", st: 200, b: 1900 });
+  list.push({ t: t0 + 100, ip: "203.0.113.66", cc: "NL", host: "27715.tunnel.example", m: "GET", path: "/", ua: "Mozilla/5.0", dec: "pass", st: 200, b: 1900, trace: "K7M2-9XQ4-TDHW" });
   list.push({ t: t0 + 110, ip: "198.51.100.200", cc: "NL", host: "27715.tunnel.example", m: "GET", path: "/", ua: "Mozilla/5.0", dec: "pass", st: 200, b: 1900 });
   tell({ t: "ev", list });
   for (const ip of cloud) tell({ t: "ban", ip, b: { reason: "sent 2 payloads (/.git/config, /.env)", until: null, source: "payload", at: Date.now() }, info: { host: "27715.tunnel.example", country: "US" } });
@@ -109,6 +109,10 @@ test("a wave: logged in full, banned, a campaign alert, the graph and the export
   assert.ok(app.brain.strictUntil > Date.now());
   await sleep(50);
   assert.ok(got.some((m) => m.t === "strict" && m.until > Date.now()));
+  // the trace ID on an error page finds its request, however it's typed
+  assert.deepEqual((await get("/api/logs?q=k7m2-9xq4-tdhw")).logs.map((e) => e.ip), ["203.0.113.66"]);
+  // the dashboard's own font is served as one (nosniff would refuse it otherwise)
+  assert.equal((await fetch(base() + "/fonts/inter.woff2", { headers: { "x-bulwark-key": "k" } })).headers.get("content-type"), "font/woff2");
   // charts and graph
   const s = await get("/api/series?span=1h&points=60");
   const sum = s.points.reduce((a, p) => a + p.req, 0);

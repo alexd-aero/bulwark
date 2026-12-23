@@ -132,10 +132,10 @@ test("new patterns: phishing-kit hunters, edge exploits, cluster APIs, attack to
 test("state from the app replaces the guard's, and the log line carries everything", () => {
   const { g } = guard();
   g.apply({ t: "state", bans: [["203.0.113.9", { reason: "by hand", until: null, source: "manual" }]], allow: [], trusted: [], own: [], verdicts: [], settings: { auto: true } });
-  const info = { path: "/x?y=1", method: "GET", host: "27715.tunnel.example", country: "US", ua: "curl/8", referer: "", port: 27715 };
+  const info = { path: "/x?y=1", method: "GET", host: "27715.tunnel.example", country: "US", ua: "curl/8", referer: "", port: 27715, trace: "K7M2-9XQ4-TDHW" };
   assert.equal(g.gate("203.0.113.9", info).status, 403);
   const e = g.entry("203.0.113.9", info, { status: 403, bytes: 8, ms: 0 });
-  assert.equal(e.dec, "block"); assert.equal(e.why, "by hand"); assert.equal(e.port, 27715); assert.equal(e.st, 403); assert.equal(e.ua, "curl/8");
+  assert.equal(e.dec, "block"); assert.equal(e.why, "by hand"); assert.equal(e.port, 27715); assert.equal(e.st, 403); assert.equal(e.ua, "curl/8"); assert.equal(e.trace, "K7M2-9XQ4-TDHW");
 });
 
 test("your devices: their addresses are trusted as of when used; a request with a device key is marked and never banned", () => {

@@ -2,23 +2,24 @@
   "spec": 1,
   "id": "bulwark",
   "name": "Bulwark",
-  "version": "3.0.1",
+  "version": "3.1.0",
   "description": "A shield for everything you publish. Every request is decoded and judged in microseconds by an attack engine with 22 categories and 91 known CVE exploits that reads every header, scored CRS-style with per-address behaviour, and checked against 250k+ blocklisted addresses; attackers are banned on every tunnel at once. Its own dashboard shows every request in full, warns about waves, graphs the patterns, inspects any IP across a dozen free sources and reports attackers to the vendors that missed them. With the selfmail addon, it emails you about waves too.",
   "author": "Alexd Aero",
   "license": "MIT",
   "homepage": "https://github.com/alexd-aero/bulwark",
   "logo": "public/logo.svg",
   "update_card": {
-    "theme": "red",
+    "theme": "gray",
     "icon": "shield",
-    "style": "glow",
+    "style": "minimal",
     "badge": "NEW",
     "title": "{name} {version}",
-    "tagline": "Publish an API, webhooks or a chatbot's connector without Bulwark mistaking its callers for scanners.",
+    "tagline": "A new dashboard from the ground up: calmer, faster to read, and at home on a phone.",
     "highlights": [
-      "Settings → Names for programs: HTTP libraries are let in on the names you list",
-      "Only there: every other name keeps turning them away",
-      "Attacks, floods, bans and real scanners are stopped on those names too"
+      "Every page redrawn, dark and light, with a chart you can read at a glance",
+      "Press / anywhere to look up an address, open a page or search the log",
+      "Click a request for the whole story in plain words, with its trace ID",
+      "One crowd is one wave now, not three alerts for the same addresses"
     ],
     "button": "Update to {version}",
     "notes": "https://github.com/alexd-aero/bulwark/commits/main"

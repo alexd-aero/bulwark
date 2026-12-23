@@ -82,7 +82,7 @@ export function startApp({ home, port, bind = "127.0.0.1", key, access = "key", 
     let b = ""; req.on("data", (d) => { b += d; if (b.length > 1e6) req.destroy(); });
     req.on("end", () => { try { resolve(JSON.parse(b || "{}")); } catch { resolve({}); } });
   });
-  const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png" };
+  const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2" };
 
   const enrich = (e) => e;
   // the settings as the dashboard sees them: the AbuseIPDB key hidden; email only
@@ -106,7 +106,7 @@ export function startApp({ home, port, bind = "127.0.0.1", key, access = "key", 
       shared: brain.sharedOf(ip), clientBans: brain.clientBansOf(ip),
       asn: brain.asn.lookup(ip), net24: netOf(ip), net16: netOf(ip, true), lists, intel, verdict: brain.verdicts.get(ip) ? { ...brain.verdicts.get(ip), intel: undefined } : null,
       coverage: brain.reporters.coverage(ip, lists, intel.error ? null : intel),
-      alerts: brain.waves.list(300).filter((a) => a.members?.includes(ip)).map(({ id, title, sev, kind, open, first, last }) => ({ id, title, sev, kind, open, first, last })),
+      alerts: brain.waves.list(300).filter((a) => a.members?.includes(ip)).map(({ id, title, sev, kind, open, first, last, network, members }) => ({ id, title, sev, kind, open, first, last, network, members })),
       logs: await brain.logs.query({ ip, limit: 300, since: p?.first ? p.first - 60e3 : Date.now() - 60e3 }),
     };
   };

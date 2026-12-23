@@ -583,7 +583,7 @@ export class Guard {
       t: info.t0 || Date.now(), ip: normIp(ip), cc: info.country || "", host: info.host || "", port: info.port ?? null, main: !!info.main,
       m: info.method || "", path: String(info.path || "").slice(0, 600), ua: String(info.ua || "").slice(0, 300),
       ref: String(info.referer || "").slice(0, 300), lang: String(info.lang || "").slice(0, 40), via: info.via || "",
-      ray: info.ray || "", proto: info.proto || "", st: res.status ?? 0, b: res.bytes ?? 0, ms: res.ms ?? null,
+      ray: info.ray || "", trace: info.trace || "", proto: info.proto || "", st: res.status ?? 0, b: res.bytes ?? 0, ms: res.ms ?? null,
       dec: bw.dec || "pass",
     };
     if (bw.why) e.why = bw.why;

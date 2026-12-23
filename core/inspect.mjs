@@ -294,7 +294,7 @@ export class Inspector {
     if (!logs) logs = await b.logs.query({ ip, limit: 500, since: p?.first ? p.first - 60e3 : Date.now() - 60e3 });
     const lists = b.feeds.lookup(ip);
     const v = b.verdicts.get(ip);
-    const alerts = b.waves.list(300).filter((a) => a.members?.includes(ip)).map(({ id, key, title, sev, kind, open, first, last, members }) => ({ id, key, title, sev, kind, open, first, last, members: members.length }));
+    const alerts = b.waves.list(300).filter((a) => a.members?.includes(ip)).map(({ id, key, title, sev, kind, open, first, last, network, members }) => ({ id, key, title, sev, kind, open, first, last, network, members }));
     // neighbours: the same /24 (or /48), the same network, seen here
     const n24 = netOf(ip), asn = p?.asn || b.asn.lookup(ip)?.asn || null;
     const same24 = [], sameAs = [];

@@ -1,36 +1,58 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
 <title>Bulwark</title>
 <link rel="icon" href="logo.svg" type="image/svg+xml">
-<link rel="stylesheet" href="app.css?v=3.0.0">
+<script src="theme.js?v=3.1.0"></script>
+<link rel="stylesheet" href="app.css?v=3.1.0">
 </head>
 <body>
 <div class="shell">
-  <aside class="rail" aria-label="Bulwark">
-    <a class="brand" href="#/"><img src="logo.svg" alt=""><span>Bulwark</span></a>
-    <a class="backhost" id="backHost" href="/" hidden title="Back to your Aegis dashboard"><i data-i="back"></i><span>Aegis dashboard</span></a>
+  <aside class="side" id="side" aria-label="Bulwark">
+    <a class="brand" href="#/"><span class="mark" data-i="mark"></span><span class="brand-t"><b>Bulwark</b><span id="brandSub">Starting…</span></span></a>
     <nav id="nav">
-      <a href="#/" data-v="overview"><i data-i="grid"></i><span>Overview</span></a>
-      <a href="#/log" data-v="log"><i data-i="list"></i><span>Live log</span><b class="livedot" id="liveDot"></b></a>
-      <a href="#/waves" data-v="waves"><i data-i="wave"></i><span>Waves</span><b class="badge" id="waveBadge" hidden></b></a>
-      <a href="#/patterns" data-v="patterns"><i data-i="graph"></i><span>Patterns</span></a>
-      <a href="#/inspect" data-v="inspect"><i data-i="search"></i><span>Inspector</span></a>
-      <a href="#/devices" data-v="devices"><i data-i="device"></i><span>Devices</span><b class="count" id="devCount"></b></a>
-      <a href="#/addresses" data-v="addresses"><i data-i="ban"></i><span>Blocklist</span><b class="count" id="banCount"></b></a>
-      <a href="#/lists" data-v="lists"><i data-i="layers"></i><span>Lists</span></a>
-      <a href="#/vendors" data-v="vendors"><i data-i="send"></i><span>Vendors</span></a>
-      <a href="#/settings" data-v="settings"><i data-i="gear"></i><span>Settings</span></a>
+      <a class="nl" id="backHost" href="/" hidden><i data-i="back"></i><span>Aegis dashboard</span></a>
+      <a class="nl" href="#/" data-v="overview"><i data-i="grid"></i><span>Overview</span></a>
+      <a class="nl" href="#/log" data-v="log"><i data-i="list"></i><span>Live log</span><b class="live" id="liveDot" title="Live"></b></a>
+      <h6>Threats</h6>
+      <a class="nl" href="#/waves" data-v="waves"><i data-i="wave"></i><span>Waves</span><b class="badge" id="waveBadge" hidden></b></a>
+      <a class="nl" href="#/patterns" data-v="patterns"><i data-i="flow"></i><span>Patterns</span></a>
+      <h6>Addresses</h6>
+      <a class="nl" href="#/inspect" data-v="inspect"><i data-i="search"></i><span>Look up</span></a>
+      <a class="nl" href="#/addresses" data-v="addresses"><i data-i="ban"></i><span>Banned</span><b class="count" id="banCount"></b></a>
+      <a class="nl" href="#/devices" data-v="devices"><i data-i="device"></i><span>Your devices</span><b class="count" id="devCount"></b></a>
+      <h6>Set up</h6>
+      <a class="nl" href="#/lists" data-v="lists"><i data-i="layers"></i><span>Blocklists</span></a>
+      <a class="nl" href="#/vendors" data-v="vendors"><i data-i="send"></i><span>Reporting</span></a>
+      <a class="nl" href="#/settings" data-v="settings"><i data-i="sliders"></i><span>Settings</span></a>
     </nav>
-    <div class="rail-foot" id="railFoot"></div>
+    <div class="side-foot">
+      <div class="themes" role="group" aria-label="Theme">
+        <button data-act="theme" data-v="dark" aria-label="Dark" title="Dark"><i data-i="moon"></i></button>
+        <button data-act="theme" data-v="light" aria-label="Light" title="Light"><i data-i="sun"></i></button>
+        <button data-act="theme" data-v="auto" aria-label="Like the system" title="Like the system"><i data-i="screen"></i></button>
+      </div>
+      <span id="version"></span>
+    </div>
   </aside>
-  <main id="app" tabindex="-1"></main>
+  <div class="main">
+    <header class="top" id="top">
+      <button class="ib burger" data-act="side" aria-label="Menu"><i data-i="menu"></i></button>
+      <div class="crumb" id="crumb"></div>
+      <span class="grow"></span>
+      <button class="find" data-act="palette"><i data-i="search"></i><span>Look up an address, or go anywhere</span><kbd>/</kbd></button>
+      <a class="state" id="state" href="#/waves"><i class="dot"></i><span></span></a>
+    </header>
+    <main id="app" tabindex="-1"></main>
+  </div>
 </div>
-<div class="pop" id="pop" hidden></div>
-<aside class="drawer" id="drawer" aria-hidden="true"><div class="drawer-in" id="drawerIn"></div></aside>
-<div class="toast" id="toast" role="status"></div>
-<script type="module" src="app.js?v=3.0.0"></script>
+<div class="scrim" id="scrim"></div>
+<aside class="drawer" id="drawer" aria-hidden="true" aria-label="Details"><div id="drawerIn"></div></aside>
+<div id="layer"></div>
+<div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+<script type="module" src="app.js?v=3.1.0"></script>
 </body>
 </html>

@@ -164,12 +164,14 @@ Every lookup has a timeout, every answer is cached per source (one to 24 hours),
 
 ## ✦ The dashboard
 
-- **Overview:** traffic by what happened, attack patterns over time, what attackers are after (categories), top patterns, networks, countries and strangers
-- **Live log:** every request, live, filterable by decision, category or pattern; a row opens everything, including every hit, its severity and CVE, why it was decided in plain words, and on a shared address which client it was
-- **Waves:** open and past waves with members and forecasts, strict mode, the baseline
-- **Patterns:** attacks by category, then a workflow from networks to patterns to what Bulwark did, every pattern ranked, the campaigns
-- **Inspector:** the IP Inspector
-- **Devices**, **Blocklist** (exportable as text, CIDR, nginx, iptables, CSV, JSON), **Lists** (the feeds and the taxonomy), **Vendors**, **Settings** (with your shared networks). An address's page shows whether it is shared and the clients banned behind it
+- **Overview:** how things stand in one line, traffic by what happened to it, what they're after, attacks over time, the busiest strangers and where they come from
+- **Live log:** every request, live, by decision, category or pattern. Click one for the whole story: what happened in plain words, what Bulwark saw in it, its trace ID, and who sent it
+- **Waves:** what's going on now and what was, with the addresses in each and a forecast, strict mode, and what's usual here. A crowd that shows up as a /24, a /16 and a network is one wave, not three
+- **Patterns:** from networks to what they tried to what Bulwark did, every pattern ranked, the campaigns
+- **Look up:** the IP Inspector
+- **Banned** (exportable as text, CIDR, nginx, iptables, CSV, JSON), **Your devices**, **Blocklists** (the feeds and everything the engine recognises), **Reporting** and **Settings**
+
+`/` or Ctrl K opens the search from anywhere: an address, a page, a pattern, or anything in the log. Dark, light or whatever your system uses; made for a phone too.
 
 Inside Aegis × Burrow it lives at `https://<dashboard>/__gate/bulwark/`, behind the gateway's login. Standalone, it's at `http://127.0.0.1:4370/?k=<key>` (`bulwark url`). It runs under a strict Content-Security-Policy, with no inline scripts and nothing loaded from elsewhere.
 
