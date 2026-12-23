@@ -17,7 +17,7 @@ style.textContent = `
 .bw-stat { padding:12px 18px; } .bw-stat + .bw-stat { border-left:1px solid var(--line); }
 .bw-stat b { font-size:19px; font-weight:600; display:block; letter-spacing:-.02em; font-variant-numeric:tabular-nums; }
 .bw-stat span { font-size:12px; color:var(--muted); }
-.bw-alert { display:flex; gap:4px 12px; align-items:baseline; flex-wrap:wrap; padding:12px 18px; border-top:1px solid var(--line); font-size:13px; } .bw-alert i { width:7px; height:7px; border-radius:50%; background:#f27a6a; align-self:center; } .bw-alert.warn i { background:#e0a64a; }
+.bw-alert { display:flex; gap:11px; padding:12px 18px; border-top:1px solid var(--line); font-size:13px; line-height:1.45; } .bw-alert > div { display:flex; gap:2px 12px; flex-wrap:wrap; min-width:0; } .bw-alert i { width:7px; height:7px; flex:none; border-radius:50%; background:#f27a6a; margin-top:6px; } .bw-alert.warn i { background:#e0a64a; }
 @media (max-width:700px){ .bw-stats{grid-template-columns:repeat(2,1fr);} .bw-stat:nth-child(3){border-left:0;} .bw-stat:nth-child(n+3){border-top:1px solid var(--line);} }`;
 document.head.appendChild(style);
 
@@ -44,7 +44,7 @@ export function card(ctx) {
     <div class="bw-head"><div class="bw-logo">${LOGO}</div>
       <div class="grow"><div class="bw-name">Bulwark ${o ? `<span class="pill">v${h(o.version)}</span>` : ""}${o?.strictUntil > Date.now() ? '<span class="pill err">strict</span>' : ""}</div><div class="bw-sub">${sub}</div></div>
       <a class="btn sm primary" href="/__gate/bulwark/" target="_blank" rel="noopener">Open Bulwark</a></div>
-    ${alert ? `<div class="bw-alert ${alert.sev === "critical" ? "" : "warn"}"><i></i><b>${h(alert.title.replace(/^Campaign: /, ""))}</b><span class="faint">${h(alert.detail)}</span></div>` : ""}
+    ${alert ? `<div class="bw-alert ${alert.sev === "critical" ? "" : "warn"}"><i></i><div><b>${h(alert.title.replace(/^Campaign: /, ""))}</b><span class="faint">${h(alert.detail)}</span></div></div>` : ""}
     ${o ? `<div class="bw-stats">
       <div class="bw-stat"><b>${fmt(t.req || 0)}</b><span>Requests in 24 hours</span></div>
       <div class="bw-stat"><b>${fmt(stopped)}</b><span>Stopped</span></div>
